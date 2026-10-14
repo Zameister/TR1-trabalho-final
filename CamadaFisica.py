@@ -1,0 +1,263 @@
+"""
+Camada Física e Meio de Comunicação.
+
+Transmissor:
+    bits -> codificação banda-base (NRZ-Polar, Manchester ou Bipolar)
+    bits -> modulação por portadora (ASK, FSK, 8PSK ou 32-QAM)
+
+Meio de comunicação:
+    sinal (Volts) + ruído gaussiano n(média, desvio padrão)
+
+Receptor:
+    sinal -> decodificação banda-base ou demodulação -> bits
+
+Convenções do projeto:
+    - bits são sempre uma lista de inteiros 0 ou 1;
+    - um sinal é sempre uma lista de floats em Volts (uma amostra por
+      posição da lista);
+    - banda-base: cada bit vira AMOSTRAS_POR_BIT amostras;
+    - portadora: cada símbolo vira AMOSTRAS_POR_SIMBOLO amostras e a
+      portadora completa um número inteiro de ciclos por símbolo;
+    - os moduladores tratam os bits como NRZ: o bit 1 e o bit 0 são
+      levados à portadora como dois níveis diferentes (amplitude,
+      frequência ou fase);
+    - 8PSK (3 bits/símbolo) e 32-QAM (5 bits/símbolo) completam os bits
+      com zeros no final. O demodulador devolve esses zeros também
+      (no máximo 4 bits a mais), e a camada de enlace os ignora.
+"""
+
+import math
+import random
+
+# Tensão de pico do sinal, em Volts.
+TENSAO = 1.0
+
+# Amostras usadas para representar 1 bit na banda-base (número par,
+# para o Manchester dividir o bit em duas metades iguais).
+AMOSTRAS_POR_BIT = 20
+
+# Amostras usadas para representar 1 símbolo modulado.
+AMOSTRAS_POR_SIMBOLO = 40
+
+# Ciclos completos da portadora dentro de um símbolo.
+CICLOS_PORTADORA = 2
+
+# Frequências do FSK (ciclos por símbolo) para o bit 0 e o bit 1.
+CICLOS_FSK_BIT_0 = 2
+CICLOS_FSK_BIT_1 = 4
+
+# 8PSK: grupos de 3 bits na ordem das fases 0°, 45°, 90°, ..., 315°.
+# Código Gray: fases vizinhas diferem em apenas 1 bit.
+TABELA_8PSK = [
+    [0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0],
+    [1, 1, 0], [1, 1, 1], [1, 0, 1], [1, 0, 0],
+]
+
+
+def criar_constelacao_32qam():
+    """
+    Constelação 32-QAM em cruz: pontos (I, Q) com I e Q em
+    {-5, -3, -1, 1, 3, 5}, sem os 4 cantos (|I| = 5 e |Q| = 5).
+    O índice do ponto na lista, escrito em 5 bits, é o símbolo.
+    """
+    niveis = [-5, -3, -1, 1, 3, 5]
+    pontos = []
+    for q in niveis:
+        for i in niveis:
+            if abs(i) == 5 and abs(q) == 5:
+                continue
+            pontos.append((i, q))
+    return pontos
+
+
+CONSTELACAO_32QAM = criar_constelacao_32qam()
+
+
+# ---------------------------------------------------------------------
+# Funções auxiliares
+# ---------------------------------------------------------------------
+
+def media(valores):
+    """Média aritmética de uma lista de números."""
+    raise NotImplementedError("Implementar: media")
+
+
+def dividir_em_janelas(sinal, tamanho):
+    """Divide o sinal em pedaços de 'tamanho' amostras (ignora sobra)."""
+    raise NotImplementedError("Implementar: dividir_em_janelas")
+
+
+def completar_bits(bits, bits_por_simbolo):
+    """Completa com zeros até um múltiplo de bits_por_simbolo."""
+    raise NotImplementedError("Implementar: completar_bits")
+
+
+def gerar_portadora(amplitude, ciclos, fase):
+    """
+    Gera um símbolo: amplitude * cos(2*pi*ciclos*n/N + fase),
+    com n = 0 .. N-1 e N = AMOSTRAS_POR_SIMBOLO.
+    """
+    raise NotImplementedError("Implementar: gerar_portadora")
+
+
+def correlacionar(janela, ciclos):
+    """
+    Projeta um símbolo recebido em cos e sin da portadora.
+    Retorna (I, Q) tais que o símbolo A*cos(wt + fase) dá
+    I = A*cos(fase) e Q = A*sin(fase).
+    """
+    raise NotImplementedError("Implementar: correlacionar")
+
+
+# ---------------------------------------------------------------------
+# Modulação digital (banda-base)
+# ---------------------------------------------------------------------
+
+def codificar_nrz_polar(bits):
+    """Bit 1 -> +TENSAO; bit 0 -> -TENSAO, durante o bit inteiro."""
+    raise NotImplementedError("Implementar: codificar_nrz_polar")
+
+
+def decodificar_nrz_polar(sinal):
+    """Média do bit maior que 0 V -> 1; senão -> 0."""
+    raise NotImplementedError("Implementar: decodificar_nrz_polar")
+
+
+def codificar_manchester(bits):
+    """
+    Manchester (XOR do NRZ com o clock):
+    bit 1 -> +TENSAO na primeira metade e -TENSAO na segunda;
+    bit 0 -> -TENSAO na primeira metade e +TENSAO na segunda.
+    """
+    raise NotImplementedError("Implementar: codificar_manchester")
+
+
+def decodificar_manchester(sinal):
+    """Primeira metade maior que a segunda -> 1; senão -> 0."""
+    raise NotImplementedError("Implementar: decodificar_manchester")
+
+
+def codificar_bipolar(bits):
+    """
+    Bipolar (AMI): bit 0 -> 0 V; bit 1 -> alterna entre +TENSAO e
+    -TENSAO, começando por +TENSAO.
+    """
+    raise NotImplementedError("Implementar: codificar_bipolar")
+
+
+def decodificar_bipolar(sinal):
+    """|média do bit| maior que TENSAO/2 -> 1; senão -> 0."""
+    raise NotImplementedError("Implementar: decodificar_bipolar")
+
+
+# ---------------------------------------------------------------------
+# Modulação por portadora
+# ---------------------------------------------------------------------
+
+def modular_ask(bits):
+    """ASK (liga-desliga): bit 1 -> portadora com TENSAO; bit 0 -> 0 V."""
+    raise NotImplementedError("Implementar: modular_ask")
+
+
+def demodular_ask(sinal):
+    """Amplitude medida (correlação) maior que TENSAO/2 -> 1."""
+    raise NotImplementedError("Implementar: demodular_ask")
+
+
+def modular_fsk(bits):
+    """FSK: bit 0 -> CICLOS_FSK_BIT_0; bit 1 -> CICLOS_FSK_BIT_1."""
+    raise NotImplementedError("Implementar: modular_fsk")
+
+
+def demodular_fsk(sinal):
+    """Mede a energia nas duas frequências e escolhe a maior."""
+    raise NotImplementedError("Implementar: demodular_fsk")
+
+
+def modular_8psk(bits):
+    """8PSK: cada 3 bits escolhem uma das 8 fases (índice * 45°)."""
+    raise NotImplementedError("Implementar: modular_8psk")
+
+
+def demodular_8psk(sinal):
+    """Mede a fase de cada símbolo e escolhe a fase mais próxima."""
+    raise NotImplementedError("Implementar: demodular_8psk")
+
+
+def modular_32qam(bits):
+    """
+    32-QAM: cada 5 bits escolhem um ponto (I, Q) da constelação.
+    Símbolo = (TENSAO/5) * (I*cos(wt) - Q*sin(wt)), escrito como uma
+    portadora com amplitude e fase do ponto.
+    """
+    raise NotImplementedError("Implementar: modular_32qam")
+
+
+def demodular_32qam(sinal):
+    """Mede (I, Q) de cada símbolo e escolhe o ponto mais próximo."""
+    raise NotImplementedError("Implementar: demodular_32qam")
+
+
+# ---------------------------------------------------------------------
+# Meio de comunicação
+# ---------------------------------------------------------------------
+
+def meio_comunicacao(sinal, media_ruido, desvio_ruido):
+    """
+    Soma a cada amostra (em Volts) um ruído gaussiano
+    n(media_ruido, desvio_ruido). Com desvio 0 e média 0 o sinal
+    passa sem alteração.
+    """
+    raise NotImplementedError("Implementar: meio_comunicacao")
+
+
+# ---------------------------------------------------------------------
+# Funções chamadas pelo Simulador (escolhem o protocolo pelo nome)
+# ---------------------------------------------------------------------
+
+def codificar_banda_base(bits, tipo):
+    """tipo: "nrz", "manchester" ou "bipolar"."""
+    if tipo == "nrz":
+        return codificar_nrz_polar(bits)
+    if tipo == "manchester":
+        return codificar_manchester(bits)
+    if tipo == "bipolar":
+        return codificar_bipolar(bits)
+    raise ValueError("Codificação banda-base desconhecida: " + tipo)
+
+
+def decodificar_banda_base(sinal, tipo):
+    """Operação inversa de codificar_banda_base."""
+    if tipo == "nrz":
+        return decodificar_nrz_polar(sinal)
+    if tipo == "manchester":
+        return decodificar_manchester(sinal)
+    if tipo == "bipolar":
+        return decodificar_bipolar(sinal)
+    raise ValueError("Codificação banda-base desconhecida: " + tipo)
+
+
+def modular(bits, tipo):
+    """tipo: "ask", "fsk", "8psk" ou "32qam"."""
+    if tipo == "ask":
+        return modular_ask(bits)
+    if tipo == "fsk":
+        return modular_fsk(bits)
+    if tipo == "8psk":
+        return modular_8psk(bits)
+    if tipo == "32qam":
+        return modular_32qam(bits)
+    raise ValueError("Modulação desconhecida: " + tipo)
+
+
+def demodular(sinal, tipo):
+    """Operação inversa de modular."""
+    if tipo == "ask":
+        return demodular_ask(sinal)
+    if tipo == "fsk":
+        return demodular_fsk(sinal)
+    if tipo == "8psk":
+        return demodular_8psk(sinal)
+    if tipo == "32qam":
+        return demodular_32qam(sinal)
+    raise ValueError("Modulação desconhecida: " + tipo)

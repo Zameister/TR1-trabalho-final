@@ -1,0 +1,389 @@
+"""
+Camada de Enlace.
+
+Transmissor:
+    bits da aplicação -> dividir em quadros -> controle de erro em cada
+    quadro -> enquadramento (junta todos os quadros em um fluxo de bits)
+
+Receptor:
+    fluxo de bits -> desenquadramento (separa os quadros) -> verificação
+    ou correção de erro em cada quadro -> bits da aplicação
+
+Convenções do projeto:
+    - bits são sempre uma lista de inteiros 0 ou 1;
+    - todo quadro tem tamanho múltiplo de 8 bits em todas as etapas
+      do transmissor (o controle de erro completa com zeros se precisar);
+    - o fluxo recebido pode ter até 7 bits extras de preenchimento no
+      final (vindos da camada física) e pode estar corrompido por ruído:
+      as funções do receptor nunca devem gerar exceção por causa disso.
+"""
+
+# Bytes especiais usados no enquadramento com flags.
+FLAG = [0, 1, 1, 1, 1, 1, 1, 0]   # 0x7E
+ESC = [0, 1, 1, 1, 1, 1, 0, 1]    # 0x7D
+
+# Polinômio gerador CRC-32 do padrão IEEE 802 (x^32 + x^26 + ... + 1).
+POLINOMIO_CRC32 = 0x104C11DB7
+
+# Posições (começando em 1) dos bits de dados e de paridade no código
+# de Hamming(12,8): as potências de 2 guardam a paridade.
+POSICOES_PARIDADE_HAMMING = [1, 2, 4, 8]
+POSICOES_DADOS_HAMMING = [3, 5, 6, 7, 9, 10, 11, 12]
+
+
+# ---------------------------------------------------------------------
+# Funções auxiliares
+# ---------------------------------------------------------------------
+
+def inteiro_para_bits(valor, quantidade_bits):
+    """Converte um inteiro em uma lista de bits com tamanho fixo."""
+    bits = []
+    for posicao in range(quantidade_bits - 1, -1, -1):
+        bits.append((valor >> posicao) & 1)
+    return bits
+
+
+def bits_para_inteiro(bits):
+    """Converte uma lista de bits em inteiro (primeiro bit = mais significativo)."""
+    valor = 0
+    for bit in bits:
+        valor = (valor << 1) | bit
+    return valor
+
+
+def dividir_em_quadros(bits, tamanho_quadro):
+    """
+    Divide os bits da aplicação em pedaços de no máximo
+    tamanho_quadro bytes (o último pode ser menor).
+
+    Entrada: bits (lista de 0/1, múltiplo de 8), tamanho_quadro (int, bytes)
+    Saída: lista de quadros, cada quadro é uma lista de bits
+    """
+    raise NotImplementedError("Implementar: dividir_em_quadros")
+
+
+# ---------------------------------------------------------------------
+# Enquadramento 1: contagem de caracteres
+# ---------------------------------------------------------------------
+
+def enquadrar_contagem(quadros):
+    """
+    Cada quadro recebe um cabeçalho de 1 byte com o número total de
+    bytes do quadro, contando o próprio cabeçalho.
+
+    Exemplo: quadro de 2 bytes -> [00000011] + byte1 + byte2
+
+    Entrada: lista de quadros (listas de bits múltiplas de 8)
+    Saída: fluxo de bits com todos os quadros em sequência
+    """
+    raise NotImplementedError("Implementar: enquadrar_contagem")
+
+
+def desenquadrar_contagem(fluxo):
+    """
+    Lê o cabeçalho, separa o quadro e pula para o próximo cabeçalho.
+    Para quando faltam bits ou quando o cabeçalho é inválido (0 ou 1,
+    que indicariam quadro vazio, ou maior que os bits restantes).
+
+    Entrada: fluxo de bits
+    Saída: lista de quadros (sem o cabeçalho)
+    """
+    raise NotImplementedError("Implementar: desenquadrar_contagem")
+
+
+# ---------------------------------------------------------------------
+# Enquadramento 2: entrelaçamento de bits
+# ---------------------------------------------------------------------
+
+def entrelacar_bits(bits):
+    """
+    Escreve os bits em uma matriz com 8 colunas, linha por linha, e lê
+    coluna por coluna.
+
+    Exemplo com 2 bytes (a1..a8, b1..b8):
+        linha 0: a1 a2 a3 a4 a5 a6 a7 a8
+        linha 1: b1 b2 b3 b4 b5 b6 b7 b8
+        saída:   a1 b1 a2 b2 a3 b3 ... a8 b8
+    """
+    raise NotImplementedError("Implementar: entrelacar_bits")
+
+
+def desentrelacar_bits(bits):
+    """Operação inversa de entrelacar_bits."""
+    raise NotImplementedError("Implementar: desentrelacar_bits")
+
+
+def enquadrar_entrelacamento(quadros):
+    """
+    Cada quadro recebe o mesmo cabeçalho de contagem (1 byte com o total
+    de bytes, incluindo o cabeçalho) e o conteúdo do quadro é
+    entrelaçado com entrelacar_bits.
+
+    Entrada: lista de quadros (listas de bits múltiplas de 8)
+    Saída: fluxo de bits
+    """
+    raise NotImplementedError("Implementar: enquadrar_entrelacamento")
+
+
+def desenquadrar_entrelacamento(fluxo):
+    """
+    Separa os quadros pelo cabeçalho de contagem (mesmas regras de
+    desenquadrar_contagem) e desfaz o entrelaçamento de cada um.
+    """
+    raise NotImplementedError("Implementar: desenquadrar_entrelacamento")
+
+
+# ---------------------------------------------------------------------
+# Enquadramento 3: flags com inserção de bytes (byte stuffing)
+# ---------------------------------------------------------------------
+
+def enquadrar_insercao_bytes(quadros):
+    """
+    Cada quadro fica entre duas FLAGs (0x7E). Se um byte de dados for
+    igual a FLAG ou a ESC (0x7D), um ESC é inserido antes dele.
+
+    Exemplo: dados [0x41, 0x7E] -> FLAG 0x41 ESC 0x7E FLAG
+
+    Entrada: lista de quadros (listas de bits múltiplas de 8)
+    Saída: fluxo de bits
+    """
+    raise NotImplementedError("Implementar: enquadrar_insercao_bytes")
+
+
+def desenquadrar_insercao_bytes(fluxo):
+    """
+    Lê o fluxo de byte em byte. Toda FLAG fecha o quadro atual (se ele
+    não estiver vazio) e abre um novo. Um ESC faz o próximo byte ser
+    tratado como dado. Bytes antes da primeira FLAG e bits que não
+    completam um byte no final são ignorados.
+
+    Entrada: fluxo de bits
+    Saída: lista de quadros (sem FLAGs e sem ESCs inseridos)
+    """
+    raise NotImplementedError("Implementar: desenquadrar_insercao_bytes")
+
+
+# ---------------------------------------------------------------------
+# Enquadramento 4: flags com inserção de bits (bit stuffing)
+# ---------------------------------------------------------------------
+
+def enquadrar_insercao_bits(quadros):
+    """
+    Cada quadro fica entre duas FLAGs (01111110). Dentro dos dados,
+    depois de cinco bits 1 seguidos, insere-se um bit 0.
+
+    Entrada: lista de quadros (listas de bits)
+    Saída: fluxo de bits
+    """
+    raise NotImplementedError("Implementar: enquadrar_insercao_bits")
+
+
+def remover_bits_inseridos(bits):
+    """Remove o 0 que aparece depois de cada sequência de cinco 1s."""
+    raise NotImplementedError("Implementar: remover_bits_inseridos")
+
+
+def desenquadrar_insercao_bits(fluxo):
+    """
+    Procura o padrão FLAG bit a bit. Toda FLAG fecha o quadro atual (se
+    ele não estiver vazio) e abre um novo. Os bits entre duas FLAGs
+    passam por remover_bits_inseridos.
+
+    Entrada: fluxo de bits
+    Saída: lista de quadros
+    """
+    raise NotImplementedError("Implementar: desenquadrar_insercao_bits")
+
+
+# ---------------------------------------------------------------------
+# Detecção de erros 1: bit de paridade par
+# ---------------------------------------------------------------------
+
+def adicionar_paridade_par(bits):
+    """
+    Acrescenta 1 byte no final: sete zeros e o bit de paridade.
+    O bit de paridade deixa a quantidade total de bits 1 par.
+    (Usa-se um byte inteiro para o quadro continuar múltiplo de 8.)
+    """
+    raise NotImplementedError("Implementar: adicionar_paridade_par")
+
+
+def verificar_paridade_par(bits):
+    """
+    Retorna (dados, "ok") se a quantidade de bits 1 for par,
+    ou (None, "erro_detectado") caso contrário.
+    """
+    raise NotImplementedError("Implementar: verificar_paridade_par")
+
+
+# ---------------------------------------------------------------------
+# Detecção de erros 2: checksum
+# ---------------------------------------------------------------------
+
+def calcular_checksum(bits):
+    """
+    Checksum de 16 bits (soma em complemento de 1):
+      1. completa com zeros até um múltiplo de 16 bits;
+      2. soma as palavras de 16 bits; se passar de 16 bits, o "vai um"
+         é somado de volta (wrap-around);
+      3. o checksum é o complemento (inverte todos os bits) da soma.
+    Retorna um inteiro de 16 bits.
+    """
+    raise NotImplementedError("Implementar: calcular_checksum")
+
+
+def adicionar_checksum(bits):
+    """Acrescenta os 16 bits do checksum no final do quadro."""
+    raise NotImplementedError("Implementar: adicionar_checksum")
+
+
+def verificar_checksum(bits):
+    """
+    Recalcula o checksum dos dados e compara com o recebido.
+    Retorna (dados, "ok") ou (None, "erro_detectado").
+    """
+    raise NotImplementedError("Implementar: verificar_checksum")
+
+
+# ---------------------------------------------------------------------
+# Detecção de erros 3: CRC-32 (IEEE 802)
+# ---------------------------------------------------------------------
+
+def calcular_crc32(bits):
+    """
+    Divisão polinomial (XOR) dos dados seguidos de 32 zeros pelo
+    polinômio gerador de 33 bits. O resto (32 bits) é o CRC.
+    Versão de sala de aula: sem valor inicial e sem inversão final.
+    Retorna uma lista de 32 bits.
+    """
+    raise NotImplementedError("Implementar: calcular_crc32")
+
+
+def adicionar_crc32(bits):
+    """Acrescenta os 32 bits do CRC no final do quadro."""
+    raise NotImplementedError("Implementar: adicionar_crc32")
+
+
+def verificar_crc32(bits):
+    """
+    Recalcula o CRC dos dados e compara com o recebido.
+    Retorna (dados, "ok") ou (None, "erro_detectado").
+    """
+    raise NotImplementedError("Implementar: verificar_crc32")
+
+
+# ---------------------------------------------------------------------
+# Correção de erros: código de Hamming(12,8)
+# ---------------------------------------------------------------------
+
+def codificar_hamming_byte(byte):
+    """
+    Codifica 8 bits de dados em 12 bits. As posições 1, 2, 4 e 8 guardam
+    paridades; cada paridade p cobre as posições cujo número tem o bit p
+    ligado (paridade par).
+    """
+    raise NotImplementedError("Implementar: codificar_hamming_byte")
+
+
+def decodificar_hamming_bloco(bloco):
+    """
+    Recebe 12 bits e calcula a síndrome (soma das paridades que falharam).
+    Síndrome 0: sem erro. Síndrome de 1 a 12: inverte o bit daquela posição.
+    Síndrome maior que 12: erro que não pode ser corrigido.
+    Retorna (8 bits de dados, situação), situação em "ok", "corrigido"
+    ou "erro_detectado".
+    """
+    raise NotImplementedError("Implementar: decodificar_hamming_bloco")
+
+
+def adicionar_hamming(bits):
+    """
+    Codifica cada byte em 12 bits e completa o resultado com zeros até
+    um múltiplo de 8 (sobram 0 ou 4 bits de preenchimento).
+    """
+    raise NotImplementedError("Implementar: adicionar_hamming")
+
+
+def verificar_hamming(bits):
+    """
+    Decodifica cada bloco de 12 bits (o preenchimento no final é
+    ignorado). Retorna (dados, "ok"), (dados, "corrigido") se algum bit
+    foi corrigido, ou (None, "erro_detectado").
+    """
+    raise NotImplementedError("Implementar: verificar_hamming")
+
+
+# ---------------------------------------------------------------------
+# Funções chamadas pelo Simulador (escolhem o protocolo pelo nome)
+# ---------------------------------------------------------------------
+
+def adicionar_controle_erro(bits, tipo):
+    """tipo: "paridade", "checksum", "crc" ou "hamming"."""
+    if tipo == "paridade":
+        return adicionar_paridade_par(bits)
+    if tipo == "checksum":
+        return adicionar_checksum(bits)
+    if tipo == "crc":
+        return adicionar_crc32(bits)
+    if tipo == "hamming":
+        return adicionar_hamming(bits)
+    raise ValueError("Tipo de controle de erro desconhecido: " + tipo)
+
+
+def verificar_controle_erro(bits, tipo):
+    """
+    Retorna (dados, situacao). situacao é "ok", "corrigido" ou
+    "erro_detectado"; quando é "erro_detectado", dados é None
+    (o quadro é descartado).
+    """
+    if tipo == "paridade":
+        return verificar_paridade_par(bits)
+    if tipo == "checksum":
+        return verificar_checksum(bits)
+    if tipo == "crc":
+        return verificar_crc32(bits)
+    if tipo == "hamming":
+        return verificar_hamming(bits)
+    raise ValueError("Tipo de controle de erro desconhecido: " + tipo)
+
+
+def enquadrar(quadros, tipo):
+    """tipo: "contagem", "entrelacamento", "bytes" ou "bits"."""
+    if tipo == "contagem":
+        return enquadrar_contagem(quadros)
+    if tipo == "entrelacamento":
+        return enquadrar_entrelacamento(quadros)
+    if tipo == "bytes":
+        return enquadrar_insercao_bytes(quadros)
+    if tipo == "bits":
+        return enquadrar_insercao_bits(quadros)
+    raise ValueError("Tipo de enquadramento desconhecido: " + tipo)
+
+
+def desenquadrar(fluxo, tipo):
+    """Retorna a lista de quadros encontrados no fluxo de bits."""
+    if tipo == "contagem":
+        return desenquadrar_contagem(fluxo)
+    if tipo == "entrelacamento":
+        return desenquadrar_entrelacamento(fluxo)
+    if tipo == "bytes":
+        return desenquadrar_insercao_bytes(fluxo)
+    if tipo == "bits":
+        return desenquadrar_insercao_bits(fluxo)
+    raise ValueError("Tipo de enquadramento desconhecido: " + tipo)
+
+
+def tamanho_edc(tipo, tamanho_quadro):
+    """
+    Quantidade de bits de redundância (EDC) por quadro, mostrada na
+    interface. tamanho_quadro é o tamanho máximo dos dados em bytes.
+    """
+    if tipo == "paridade":
+        return 1
+    if tipo == "checksum":
+        return 16
+    if tipo == "crc":
+        return 32
+    if tipo == "hamming":
+        return 4 * tamanho_quadro
+    return 0
