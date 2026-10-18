@@ -153,12 +153,25 @@ def codificar_manchester(bits):
     bit 1 -> +TENSAO na primeira metade e -TENSAO na segunda;
     bit 0 -> -TENSAO na primeira metade e +TENSAO na segunda.
     """
-    raise NotImplementedError("Implementar: codificar_manchester")
+    metade = AMOSTRAS_POR_BIT // 2
+    sinal = []
+    for bit in bits:
+        if bit == 1:
+            sinal += [TENSAO] * metade + [-TENSAO] * metade
+        else:
+            sinal += [-TENSAO] * metade + [TENSAO] * metade
+    return sinal
 
 
 def decodificar_manchester(sinal):
     """Primeira metade maior que a segunda -> 1; senão -> 0."""
-    raise NotImplementedError("Implementar: decodificar_manchester")
+    metade = AMOSTRAS_POR_BIT // 2
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_BIT):
+        primeira = media(janela[:metade])
+        segunda = media(janela[metade:])
+        bits.append(1 if primeira > segunda else 0)
+    return bits
 
 
 def codificar_bipolar(bits):
