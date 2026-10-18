@@ -223,12 +223,23 @@ def demodular_ask(sinal):
 
 def modular_fsk(bits):
     """FSK: bit 0 -> CICLOS_FSK_BIT_0; bit 1 -> CICLOS_FSK_BIT_1."""
-    raise NotImplementedError("Implementar: modular_fsk")
+    sinal = []
+    for bit in bits:
+        ciclos = CICLOS_FSK_BIT_1 if bit == 1 else CICLOS_FSK_BIT_0
+        sinal += gerar_portadora(TENSAO, ciclos, 0.0)
+    return sinal
 
 
 def demodular_fsk(sinal):
     """Mede a energia nas duas frequências e escolhe a maior."""
-    raise NotImplementedError("Implementar: demodular_fsk")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_SIMBOLO):
+        i0, q0 = correlacionar(janela, CICLOS_FSK_BIT_0)
+        i1, q1 = correlacionar(janela, CICLOS_FSK_BIT_1)
+        energia_0 = i0 * i0 + q0 * q0
+        energia_1 = i1 * i1 + q1 * q1
+        bits.append(1 if energia_1 > energia_0 else 0)
+    return bits
 
 
 def modular_8psk(bits):
