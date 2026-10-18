@@ -79,17 +79,23 @@ CONSTELACAO_32QAM = criar_constelacao_32qam()
 
 def media(valores):
     """Média aritmética de uma lista de números."""
-    raise NotImplementedError("Implementar: media")
+    return sum(valores) / len(valores)
 
 
 def dividir_em_janelas(sinal, tamanho):
     """Divide o sinal em pedaços de 'tamanho' amostras (ignora sobra)."""
-    raise NotImplementedError("Implementar: dividir_em_janelas")
+    janelas = []
+    for inicio in range(0, len(sinal) - tamanho + 1, tamanho):
+        janelas.append(sinal[inicio:inicio + tamanho])
+    return janelas
 
 
 def completar_bits(bits, bits_por_simbolo):
     """Completa com zeros até um múltiplo de bits_por_simbolo."""
-    raise NotImplementedError("Implementar: completar_bits")
+    sobra = len(bits) % bits_por_simbolo
+    if sobra == 0:
+        return list(bits)
+    return list(bits) + [0] * (bits_por_simbolo - sobra)
 
 
 def gerar_portadora(amplitude, ciclos, fase):
