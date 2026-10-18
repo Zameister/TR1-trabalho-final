@@ -179,12 +179,23 @@ def codificar_bipolar(bits):
     Bipolar (AMI): bit 0 -> 0 V; bit 1 -> alterna entre +TENSAO e
     -TENSAO, começando por +TENSAO.
     """
-    raise NotImplementedError("Implementar: codificar_bipolar")
+    sinal = []
+    proximo_nivel = TENSAO
+    for bit in bits:
+        if bit == 1:
+            sinal += [proximo_nivel] * AMOSTRAS_POR_BIT
+            proximo_nivel = -proximo_nivel
+        else:
+            sinal += [0.0] * AMOSTRAS_POR_BIT
+    return sinal
 
 
 def decodificar_bipolar(sinal):
     """|média do bit| maior que TENSAO/2 -> 1; senão -> 0."""
-    raise NotImplementedError("Implementar: decodificar_bipolar")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_BIT):
+        bits.append(1 if abs(media(janela)) > TENSAO / 2 else 0)
+    return bits
 
 
 # ---------------------------------------------------------------------
