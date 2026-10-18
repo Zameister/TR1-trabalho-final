@@ -204,12 +204,21 @@ def decodificar_bipolar(sinal):
 
 def modular_ask(bits):
     """ASK (liga-desliga): bit 1 -> portadora com TENSAO; bit 0 -> 0 V."""
-    raise NotImplementedError("Implementar: modular_ask")
+    sinal = []
+    for bit in bits:
+        amplitude = TENSAO if bit == 1 else 0.0
+        sinal += gerar_portadora(amplitude, CICLOS_PORTADORA, 0.0)
+    return sinal
 
 
 def demodular_ask(sinal):
     """Amplitude medida (correlação) maior que TENSAO/2 -> 1."""
-    raise NotImplementedError("Implementar: demodular_ask")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_SIMBOLO):
+        i, q = correlacionar(janela, CICLOS_PORTADORA)
+        amplitude = math.sqrt(i * i + q * q)
+        bits.append(1 if amplitude > TENSAO / 2 else 0)
+    return bits
 
 
 def modular_fsk(bits):
