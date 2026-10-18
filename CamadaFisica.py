@@ -103,7 +103,11 @@ def gerar_portadora(amplitude, ciclos, fase):
     Gera um símbolo: amplitude * cos(2*pi*ciclos*n/N + fase),
     com n = 0 .. N-1 e N = AMOSTRAS_POR_SIMBOLO.
     """
-    raise NotImplementedError("Implementar: gerar_portadora")
+    simbolo = []
+    for n in range(AMOSTRAS_POR_SIMBOLO):
+        angulo = 2 * math.pi * ciclos * n / AMOSTRAS_POR_SIMBOLO + fase
+        simbolo.append(amplitude * math.cos(angulo))
+    return simbolo
 
 
 def correlacionar(janela, ciclos):
@@ -112,7 +116,14 @@ def correlacionar(janela, ciclos):
     Retorna (I, Q) tais que o símbolo A*cos(wt + fase) dá
     I = A*cos(fase) e Q = A*sin(fase).
     """
-    raise NotImplementedError("Implementar: correlacionar")
+    total_i = 0.0
+    total_q = 0.0
+    for n, amostra in enumerate(janela):
+        angulo = 2 * math.pi * ciclos * n / AMOSTRAS_POR_SIMBOLO
+        total_i += amostra * math.cos(angulo)
+        total_q -= amostra * math.sin(angulo)
+    fator = 2 / AMOSTRAS_POR_SIMBOLO
+    return total_i * fator, total_q * fator
 
 
 # ---------------------------------------------------------------------
