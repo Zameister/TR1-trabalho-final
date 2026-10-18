@@ -225,7 +225,10 @@ def meio_comunicacao(sinal, media_ruido, desvio_ruido):
     n(media_ruido, desvio_ruido). Com desvio 0 e média 0 o sinal
     passa sem alteração.
     """
-    raise NotImplementedError("Implementar: meio_comunicacao")
+    recebido = []
+    for amostra in sinal:
+        recebido.append(amostra + random.gauss(media_ruido, desvio_ruido))
+    return recebido
 
 
 # ---------------------------------------------------------------------
