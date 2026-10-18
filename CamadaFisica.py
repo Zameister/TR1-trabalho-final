@@ -132,12 +132,19 @@ def correlacionar(janela, ciclos):
 
 def codificar_nrz_polar(bits):
     """Bit 1 -> +TENSAO; bit 0 -> -TENSAO, durante o bit inteiro."""
-    raise NotImplementedError("Implementar: codificar_nrz_polar")
+    sinal = []
+    for bit in bits:
+        nivel = TENSAO if bit == 1 else -TENSAO
+        sinal += [nivel] * AMOSTRAS_POR_BIT
+    return sinal
 
 
 def decodificar_nrz_polar(sinal):
     """Média do bit maior que 0 V -> 1; senão -> 0."""
-    raise NotImplementedError("Implementar: decodificar_nrz_polar")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_BIT):
+        bits.append(1 if media(janela) > 0 else 0)
+    return bits
 
 
 def codificar_manchester(bits):
