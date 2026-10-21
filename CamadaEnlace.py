@@ -59,7 +59,13 @@ def dividir_em_quadros(bits, tamanho_quadro):
     Entrada: bits (lista de 0/1, múltiplo de 8), tamanho_quadro (int, bytes)
     Saída: lista de quadros, cada quadro é uma lista de bits
     """
-    raise NotImplementedError("Implementar: dividir_em_quadros")
+    tamanho_quadro_bits = tamanho_quadro * 8
+    quadros = []
+
+    for inicio in range(0, len(bits), tamanho_quadro_bits):
+        quadros.append(bits[inicio:inicio + tamanho_quadro_bits])
+
+    return quadros
 
 
 # ---------------------------------------------------------------------
