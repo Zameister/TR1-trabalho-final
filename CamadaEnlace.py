@@ -181,7 +181,20 @@ def enquadrar_insercao_bytes(quadros):
     Entrada: lista de quadros (listas de bits múltiplas de 8)
     Saída: fluxo de bits
     """
-    raise NotImplementedError("Implementar: enquadrar_insercao_bytes")
+    fluxo = []
+
+    for quadro in quadros:
+        fluxo += FLAG
+
+        for inicio in range(0, len(quadro), 8):
+            byte = quadro[inicio:inicio + 8]
+            if byte == FLAG or byte == ESC:
+                fluxo += ESC
+            fluxo += byte
+
+        fluxo += FLAG
+
+    return fluxo
 
 
 def desenquadrar_insercao_bytes(fluxo):
@@ -194,7 +207,33 @@ def desenquadrar_insercao_bytes(fluxo):
     Entrada: fluxo de bits
     Saída: lista de quadros (sem FLAGs e sem ESCs inseridos)
     """
-    raise NotImplementedError("Implementar: desenquadrar_insercao_bytes")
+    quadros = []
+    quadro_atual = []
+    dentro_quadro = False
+    escape = False
+
+    for inicio in range(0, len(fluxo) - 7, 8):
+        byte = fluxo[inicio:inicio + 8]
+
+        if not dentro_quadro:
+            if byte == FLAG:
+                dentro_quadro = True
+                quadro_atual = []
+            continue
+
+        if escape:
+            quadro_atual += byte
+            escape = False
+        elif byte == ESC:
+            escape = True
+        elif byte == FLAG:
+            if quadro_atual:
+                quadros.append(quadro_atual)
+            quadro_atual = []
+        else:
+            quadro_atual += byte
+
+    return quadros
 
 
 # ---------------------------------------------------------------------
