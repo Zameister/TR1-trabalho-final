@@ -248,12 +248,52 @@ def enquadrar_insercao_bits(quadros):
     Entrada: lista de quadros (listas de bits)
     Saída: fluxo de bits
     """
-    raise NotImplementedError("Implementar: enquadrar_insercao_bits")
+    fluxo = []
+
+    for quadro in quadros:
+        fluxo += FLAG
+        quantidade_uns = 0
+
+        for bit in quadro:
+            fluxo.append(bit)
+
+            if bit == 1:
+                quantidade_uns += 1
+                if quantidade_uns == 5:
+                    # O zero impede que a FLAG apareça dentro dos dados.
+                    fluxo.append(0)
+                    quantidade_uns = 0
+            else:
+                quantidade_uns = 0
+
+        fluxo += FLAG
+
+    return fluxo
 
 
 def remover_bits_inseridos(bits):
     """Remove o 0 que aparece depois de cada sequência de cinco 1s."""
-    raise NotImplementedError("Implementar: remover_bits_inseridos")
+    resultado = []
+    quantidade_uns = 0
+    posicao = 0
+
+    while posicao < len(bits):
+        bit = bits[posicao]
+        resultado.append(bit)
+
+        if bit == 1:
+            quantidade_uns += 1
+        else:
+            quantidade_uns = 0
+
+        if (quantidade_uns == 5 and posicao + 1 < len(bits)
+                and bits[posicao + 1] == 0):
+            posicao += 1
+            quantidade_uns = 0
+
+        posicao += 1
+
+    return resultado
 
 
 def desenquadrar_insercao_bits(fluxo):
@@ -265,7 +305,25 @@ def desenquadrar_insercao_bits(fluxo):
     Entrada: fluxo de bits
     Saída: lista de quadros
     """
-    raise NotImplementedError("Implementar: desenquadrar_insercao_bits")
+    quadros = []
+    quadro_atual = []
+    dentro_quadro = False
+    posicao = 0
+
+    while posicao <= len(fluxo) - len(FLAG):
+        if fluxo[posicao:posicao + len(FLAG)] == FLAG:
+            if dentro_quadro and quadro_atual:
+                quadros.append(remover_bits_inseridos(quadro_atual))
+
+            dentro_quadro = True
+            quadro_atual = []
+            posicao += len(FLAG)
+        else:
+            if dentro_quadro:
+                quadro_atual.append(fluxo[posicao])
+            posicao += 1
+
+    return quadros
 
 
 # ---------------------------------------------------------------------
