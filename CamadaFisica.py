@@ -244,12 +244,24 @@ def demodular_fsk(sinal):
 
 def modular_8psk(bits):
     """8PSK: cada 3 bits escolhem uma das 8 fases (índice * 45°)."""
-    raise NotImplementedError("Implementar: modular_8psk")
+    bits = completar_bits(bits, 3)
+    sinal = []
+    for inicio in range(0, len(bits), 3):
+        indice = TABELA_8PSK.index(bits[inicio:inicio + 3])
+        fase = indice * 2 * math.pi / 8
+        sinal += gerar_portadora(TENSAO, CICLOS_PORTADORA, fase)
+    return sinal
 
 
 def demodular_8psk(sinal):
     """Mede a fase de cada símbolo e escolhe a fase mais próxima."""
-    raise NotImplementedError("Implementar: demodular_8psk")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_SIMBOLO):
+        i, q = correlacionar(janela, CICLOS_PORTADORA)
+        fase = math.atan2(q, i)
+        indice = round(fase / (2 * math.pi / 8)) % 8
+        bits += TABELA_8PSK[indice]
+    return bits
 
 
 def modular_32qam(bits):
