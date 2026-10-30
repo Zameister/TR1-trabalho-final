@@ -163,6 +163,9 @@ def enquadrar_entrelacamento(quadros):
     quadros_com_paridade = []
 
     for quadro in quadros:
+        if len(quadro) == 0:
+            raise ValueError("quadro vazio não pode usar entrelaçamento")
+
         paridade = calcular_paridade_colunas(quadro)
         quadros_com_paridade.append(quadro + paridade)
 
