@@ -60,6 +60,20 @@ Somar N amostras também reduz o efeito do ruído, que tem média zero.
 
 O meio soma a cada amostra, em Volts, um valor aleatório com distribuição normal `n(média, desvio padrão)` (`random.gauss`). A média desloca o sinal todo para cima ou para baixo; o desvio padrão controla a intensidade do ruído.
 
+## Resultados com ruído
+
+Taxa de bits errados para 3000 bits aleatórios, ruído com média 0:
+
+| Desvio (V) | NRZ | Manchester | Bipolar | ASK | FSK | 8PSK | 32-QAM |
+|---|---|---|---|---|---|---|---|
+| 0,1 | 0% | 0% | 0% | 0% | 0% | 0% | 0% |
+| 0,3 | 0% | 0% | 0% | 0% | 0% | 0% | 0,10% |
+| 0,6 | 0% | 0% | 0% | 0,10% | 0% | 0,33% | 8,73% |
+| 1,0 | 0% | 0% | 1,60% | 4,40% | 0,23% | 2,77% | 23,93% |
+| 1,5 | 0,20% | 0,13% | 10,23% | 17,27% | 5,33% | 9,37% | 30,10% |
+
+O 32-QAM é o primeiro a errar: transmite mais bits por símbolo, mas os pontos da constelação ficam a apenas 0,4 V de distância entre si, contra cerca de 0,77 V no 8PSK. O Bipolar erra antes do NRZ porque usa três níveis, e a distância entre 0 V e ±V é metade da distância entre +V e −V. No banda-base a média de 20 amostras por bit deixa NRZ e Manchester bem resistentes.
+
 ## Decisões tomadas
 
 - Manchester como XOR do NRZ com o clock (1 = alto→baixo).
