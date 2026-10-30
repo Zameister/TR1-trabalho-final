@@ -347,7 +347,9 @@ def adicionar_paridade_par(bits):
     O bit de paridade deixa a quantidade total de bits 1 par.
     (Usa-se um byte inteiro para o quadro continuar múltiplo de 8.)
     """
-    raise NotImplementedError("Implementar: adicionar_paridade_par")
+    quantidade_uns = sum(bits)
+    bit_paridade = quantidade_uns % 2
+    return bits + [0] * 7 + [bit_paridade]
 
 
 def verificar_paridade_par(bits):
@@ -355,7 +357,13 @@ def verificar_paridade_par(bits):
     Retorna (dados, "ok") se a quantidade de bits 1 for par,
     ou (None, "erro_detectado") caso contrário.
     """
-    raise NotImplementedError("Implementar: verificar_paridade_par")
+    if len(bits) < 8 or len(bits) % 8 != 0:
+        return None, "erro_detectado"
+
+    if sum(bits) % 2 != 0:
+        return None, "erro_detectado"
+
+    return bits[:-8], "ok"
 
 
 # ---------------------------------------------------------------------
@@ -364,19 +372,28 @@ def verificar_paridade_par(bits):
 
 def calcular_checksum(bits):
     """
-    Checksum de 16 bits (soma em complemento de 1):
-      1. completa com zeros até um múltiplo de 16 bits;
-      2. soma as palavras de 16 bits; se passar de 16 bits, o "vai um"
+    Checksum de 8 bits (soma em complemento de 1):
+      1. completa com zeros até um múltiplo de 8 bits;
+      2. soma as palavras de 8 bits; se passar de 8 bits, o "vai um"
          é somado de volta (wrap-around);
       3. o checksum é o complemento (inverte todos os bits) da soma.
-    Retorna um inteiro de 16 bits.
+    Retorna um inteiro de 8 bits.
     """
-    raise NotImplementedError("Implementar: calcular_checksum")
+    soma = 0
+
+    for inicio in range(0, len(bits), 8):
+        segmento = bits[inicio:inicio + 8]
+        segmento += [0] * (8 - len(segmento))
+        soma += bits_para_inteiro(segmento)
+        soma = (soma & 0xFF) + (soma >> 8)
+
+    return (~soma) & 0xFF
 
 
 def adicionar_checksum(bits):
-    """Acrescenta os 16 bits do checksum no final do quadro."""
-    raise NotImplementedError("Implementar: adicionar_checksum")
+    """Acrescenta os 8 bits do checksum no final do quadro."""
+    checksum = calcular_checksum(bits)
+    return bits + inteiro_para_bits(checksum, 8)
 
 
 def verificar_checksum(bits):
@@ -384,7 +401,13 @@ def verificar_checksum(bits):
     Recalcula o checksum dos dados e compara com o recebido.
     Retorna (dados, "ok") ou (None, "erro_detectado").
     """
-    raise NotImplementedError("Implementar: verificar_checksum")
+    if len(bits) < 16 or len(bits) % 8 != 0:
+        return None, "erro_detectado"
+
+    if calcular_checksum(bits) != 0:
+        return None, "erro_detectado"
+
+    return bits[:-8], "ok"
 
 
 # ---------------------------------------------------------------------
@@ -523,7 +546,7 @@ def tamanho_edc(tipo, tamanho_quadro):
     if tipo == "paridade":
         return 1
     if tipo == "checksum":
-        return 16
+        return 8
     if tipo == "crc":
         return 32
     if tipo == "hamming":
