@@ -270,12 +270,33 @@ def modular_32qam(bits):
     Símbolo = (TENSAO/5) * (I*cos(wt) - Q*sin(wt)), escrito como uma
     portadora com amplitude e fase do ponto.
     """
-    raise NotImplementedError("Implementar: modular_32qam")
+    bits = completar_bits(bits, 5)
+    sinal = []
+    for inicio in range(0, len(bits), 5):
+        indice = int("".join(str(b) for b in bits[inicio:inicio + 5]), 2)
+        i, q = CONSTELACAO_32QAM[indice]
+        amplitude = (TENSAO / 5) * math.sqrt(i * i + q * q)
+        fase = math.atan2(q, i)
+        sinal += gerar_portadora(amplitude, CICLOS_PORTADORA, fase)
+    return sinal
 
 
 def demodular_32qam(sinal):
     """Mede (I, Q) de cada símbolo e escolhe o ponto mais próximo."""
-    raise NotImplementedError("Implementar: demodular_32qam")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_SIMBOLO):
+        i, q = correlacionar(janela, CICLOS_PORTADORA)
+        i = i * 5 / TENSAO
+        q = q * 5 / TENSAO
+        melhor_indice = 0
+        menor_distancia = None
+        for indice, (pi, pq) in enumerate(CONSTELACAO_32QAM):
+            distancia = (i - pi) ** 2 + (q - pq) ** 2
+            if menor_distancia is None or distancia < menor_distancia:
+                menor_distancia = distancia
+                melhor_indice = indice
+        bits += [int(b) for b in format(melhor_indice, "05b")]
+    return bits
 
 
 # ---------------------------------------------------------------------
