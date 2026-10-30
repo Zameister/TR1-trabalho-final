@@ -284,7 +284,7 @@ def enquadrar_insercao_bits(quadros):
 
 
 def remover_bits_inseridos(bits):
-    """Remove o 0 que aparece depois de cada sequência de cinco 1s."""
+    """Remove os zeros inseridos ou retorna None se faltar algum deles."""
     resultado = []
     quantidade_uns = 0
     posicao = 0
@@ -295,12 +295,12 @@ def remover_bits_inseridos(bits):
 
         if bit == 1:
             quantidade_uns += 1
+            if quantidade_uns == 5:
+                posicao += 1
+                if posicao >= len(bits) or bits[posicao] != 0:
+                    return None
+                quantidade_uns = 0
         else:
-            quantidade_uns = 0
-
-        if (quantidade_uns == 5 and posicao + 1 < len(bits)
-                and bits[posicao + 1] == 0):
-            posicao += 1
             quantidade_uns = 0
 
         posicao += 1
@@ -325,7 +325,9 @@ def desenquadrar_insercao_bits(fluxo):
     while posicao <= len(fluxo) - len(FLAG):
         if fluxo[posicao:posicao + len(FLAG)] == FLAG:
             if dentro_quadro and quadro_atual:
-                quadros.append(remover_bits_inseridos(quadro_atual))
+                quadro = remover_bits_inseridos(quadro_atual)
+                if quadro is not None:
+                    quadros.append(quadro)
 
             dentro_quadro = True
             quadro_atual = []
