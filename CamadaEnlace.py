@@ -80,7 +80,7 @@ def enquadrar_contagem(quadros):
     Cada quadro recebe um cabeçalho de 1 byte com a quantidade de bytes
     de dados do quadro, sem contar o próprio cabeçalho.
 
-    Exemplo: quadro de 2 bytes -> [00000011] + byte1 + byte2
+    Exemplo: quadro de 2 bytes -> [00000010] + byte1 + byte2
 
     Entrada: lista de quadros (listas de bits múltiplas de 8)
     Saída: fluxo de bits com todos os quadros em sequência
@@ -558,9 +558,10 @@ def adicionar_hamming(bits):
 
 def verificar_hamming(bits):
     """
-    Decodifica cada bloco de 12 bits (o preenchimento no final é
-    ignorado). Retorna (dados, "ok"), (dados, "corrigido") se algum bit
-    foi corrigido, ou (None, "erro_detectado").
+    Decodifica cada bloco de 12 bits e valida os quatro zeros de
+    preenchimento, quando presentes. Retorna (dados, "ok"), (dados,
+    "corrigido") se algum bit foi corrigido, ou
+    (None, "erro_detectado").
     """
     if len(bits) < 12 or len(bits) % 8 != 0:
         return None, "erro_detectado"

@@ -28,7 +28,7 @@ Para dois quadros, `01 02 03` e `04 06 07 08`, o fluxo é:
 03 01 02 03 04 04 06 07 08
 ```
 
-No transmissor, `enquadrar_contagem` calcula `len(quadro) / 8`, converte esse valor para oito bits e concatena o cabeçalho com os dados. No receptor, `desenquadrar_contagem` lê oito bits por vez, calcula quantos bits de dados devem ser consumidos e avança até o próximo cabeçalho. Cabeçalho zero e quadro que ultrapassa o fluxo disponível interrompem o processamento sem gerar exceção; bits residuais menores que um byte no fim são ignorados.
+No transmissor, `enquadrar_contagem` calcula `len(quadro) / 8`, converte esse valor para oito bits e concatena o cabeçalho com os dados. Como o campo tem oito bits, são aceitos quadros de 1 a 255 bytes; quadros vazios, maiores que 255 bytes ou que não estejam alinhados em bytes são rejeitados com `ValueError`. No receptor, `desenquadrar_contagem` lê oito bits por vez, calcula quantos bits de dados devem ser consumidos e avança até o próximo cabeçalho. Cabeçalho zero e quadro que ultrapassa o fluxo disponível interrompem o processamento sem gerar exceção; bits residuais menores que um byte no fim são ignorados.
 
 A principal limitação é a dependência do cabeçalho: se sua contagem for alterada, o receptor pode perder o alinhamento dos quadros seguintes. O método não possui um marcador independente para recuperar essa sincronização.
 
@@ -50,7 +50,7 @@ fluxo:       03 A5 3C 99
 
 Cada coluna tem quantidade par de bits `1` quando o byte `99` é considerado. No transmissor, `calcular_paridade_colunas` calcula o XOR de cada coluna e `enquadrar_entrelacamento` acrescenta o byte resultante antes de aplicar a contagem de caracteres.
 
-No receptor, `desenquadrar_entrelacamento` reutiliza a contagem, separa o último byte como paridade recebida, recalcula a paridade dos bytes anteriores e compara os dois resultados. Se alguma coluna não coincidir, o quadro é descartado; se todas coincidirem, somente os dados originais são devolvidos.
+No receptor, `desenquadrar_entrelacamento` reutiliza a contagem, separa o último byte como paridade recebida, recalcula a paridade dos bytes anteriores e compara os dois resultados. Se alguma coluna não coincidir, o quadro é descartado; se todas coincidirem, somente os dados originais são devolvidos. Como o cabeçalho também conta o byte de paridade, um quadro entrelaçado pode conter no máximo 254 bytes de dados.
 
 Essa abordagem substituiu a transposição de bits que existia inicialmente. O objetivo é espalhar os bits de um erro em rajada entre colunas diferentes, permitindo que a paridade por coluna detecte a alteração. As funções antigas `entrelacar_bits` e `desentrelacar_bits` não fazem parte da implementação atual nem são referenciadas pelo código.
 
@@ -82,7 +82,7 @@ com inserção: 111110111
 flag:       01111110
 ```
 
-O zero inserido impede que os dados formem seis bits `1` consecutivos e, portanto, impede que a sequência de flag apareça dentro do quadro. O receptor pode localizar os delimitadores sem confundir uma sequência de dados com uma flag.
+O zero inserido impede que os dados formem seis bits `1` consecutivos e, portanto, impede que a sequência de flag apareça dentro do quadro. No receptor, após cinco bits `1`, `remover_bits_inseridos` exige esse zero obrigatório. Se ele estiver ausente, o quadro malformado é descartado sem devolver dados parciais nem lançar exceção.
 
 ## 3. Detecção de erros
 
@@ -194,7 +194,7 @@ síndrome = 1 + 4 = 5
 
 Como a síndrome está entre 1 e 12, o receptor inverte o bit da posição 5. Depois da correção, extrai as posições 3, 5, 6, 7, 9, 10, 11 e 12 e recupera `11010010` com situação `"corrigido"`.
 
-No transmissor, `adicionar_hamming` acrescenta quatro bits de paridade a cada byte, formando 12 bits, e acrescenta ainda quatro zeros quando os blocos de 12 bits não formam um múltiplo de oito. No receptor, `verificar_hamming` processa somente os blocos de 12 bits e ignora esse preenchimento final. Se algum bloco for corrigido, a situação geral é `"corrigido"`; se todos estiverem corretos, é `"ok"`; entradas inválidas ou blocos com síndrome acima de 12 são descartados.
+No transmissor, `adicionar_hamming` acrescenta quatro bits de paridade a cada byte, formando 12 bits, e acrescenta ainda quatro zeros quando os blocos de 12 bits não formam um múltiplo de oito. No receptor, `verificar_hamming` valida que esses quatro bits de preenchimento continuam iguais a zero antes de processar os blocos de 12 bits; preenchimento alterado produz `"erro_detectado"`. Se algum bloco for corrigido, a situação geral é `"corrigido"`; se todos estiverem corretos, é `"ok"`; entradas inválidas ou blocos com síndrome acima de 12 são descartados.
 
 Hamming(12,8) corrige um erro simples por bloco. Sem uma paridade global adicional, não garante a detecção de todos os erros de dois bits: algumas combinações podem produzir uma síndrome que parece indicar outro bit.
 
@@ -202,7 +202,7 @@ Hamming(12,8) corrige um erro simples por bloco. Sem uma paridade global adicion
 
 O fluxo implementado em `Simulador.py` é:
 
-1. `dividir_em_quadros` separa os bits da aplicação em quadros de tamanho limitado em bytes.
+1. `dividir_em_quadros` separa os bits da aplicação em quadros cujo tamanho máximo configurado deve ser um número inteiro entre 1 e 64 bytes; valores fora desse intervalo são rejeitados com `ValueError`.
 2. `adicionar_controle_erro` acrescenta paridade, checksum, CRC ou Hamming em cada quadro.
 3. `enquadrar` junta os quadros no fluxo usando contagem, entrelaçamento, inserção de bytes ou inserção de bits.
 4. A camada física codifica, modula quando necessário e envia o sinal pelo meio ruidoso.
@@ -215,12 +215,12 @@ O controle de erro é calculado antes do enquadramento porque pertence ao conte�
 As principais decisões do grupo foram:
 
 - contagem sem incluir o próprio cabeçalho, conforme o slide 28 da aula 08;
-- paridade par enviada em um byte, conforme o slide 18 da aula 09;
+- paridade par calculada como um bit, conforme o slide 18 da aula 09; o acondicionamento desse bit no fim de um byte com sete zeros foi uma decisão do grupo para preservar o alinhamento em bytes;
 - checksum de oito bits com complemento de 1, conforme os slides 26 e 27 da aula 09;
 - CRC por divisão XOR e aceitação por resto zero, conforme os slides 31 e 32 da aula 09;
 - Hamming(12,8) baseado na regra de Hamming(11,7), com paridades em posições potência de dois;
 - entrelaçamento com um byte de paridade par por coluna, conforme os slides 23 e 24 da aula 09;
-- preenchimento físico final de até sete bits residuais é ignorado pelos mecanismos de enquadramento que trabalham em bytes.
+- até sete bits residuais acrescentados pela camada física podem ser ignorados pelos mecanismos de enquadramento que trabalham em bytes; esse resíduo é distinto do preenchimento interno do Hamming, cujos quatro bits são validados pelo receptor.
 
 Os valores retornados por `tamanho_edc` representam a redundância informativa: um bit para paridade, oito bits para checksum, 32 bits para CRC e quatro bits por byte no Hamming. Eles não representam necessariamente todo o aumento físico do fluxo: a paridade é enviada dentro de um byte e o Hamming pode acrescentar zeros de preenchimento.
 
@@ -244,5 +244,7 @@ Durante a implementação, a contagem foi ajustada para seguir o exemplo dos sli
 O checksum foi atualizado de uma especificação antiga de 16 bits para a regra atual de segmentos e redundância de oito bits. A função `tamanho_edc("checksum", ...)` acompanha essa decisão e retorna 8.
 
 Há uma observação de manutenção no código: a função `tamanho_edc("paridade", ...)` retorna 1 porque representa o único bit informativo de redundância, embora o transmissor envie esse bit dentro de um byte com sete zeros.
+
+As validações de robustez rejeitam tamanhos máximos de quadro fora do intervalo de 1 a 64 bytes, quadros de contagem vazios, desalinhados ou acima de 255 bytes, sequências de Bit Stuffing sem o zero obrigatório e preenchimento de Hamming diferente de zero. Essas rejeições evitam truncamento silencioso e aceitação de quadros malformados.
 
 Por fim, Hamming corrige apenas um erro simples por bloco. Erros múltiplos não devem ser tratados como se fossem sempre detectados ou corrigidos, e os testes e a documentação mantêm essa limitação explícita.
