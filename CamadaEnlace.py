@@ -86,8 +86,7 @@ def enquadrar_contagem(quadros):
 
     for quadro in quadros:
         quantidade_bytes = len(quadro) // 8
-        tamanho_total = quantidade_bytes + 1
-        cabecalho = inteiro_para_bits(tamanho_total, 8)
+        cabecalho = inteiro_para_bits(quantidade_bytes, 8)
         fluxo += cabecalho + quadro
 
     return fluxo
@@ -107,18 +106,18 @@ def desenquadrar_contagem(fluxo):
 
     while posicao + 8 <= len(fluxo):
         cabecalho = fluxo[posicao:posicao + 8]
-        tamanho_total = bits_para_inteiro(cabecalho)
+        quantidade_bytes = bits_para_inteiro(cabecalho)
 
         # Tamanhos 0 e 1 representam quadros vazios e indicam corrupção.
-        if tamanho_total <= 1:
+        if quantidade_bytes == 0:
             break
 
-        tamanho_total_bits = tamanho_total * 8
-        if posicao + tamanho_total_bits > len(fluxo):
-            break
-
+        quantidade_bits = quantidade_bytes * 8
         inicio_dados = posicao + 8
-        fim_dados = posicao + tamanho_total_bits
+        fim_dados = inicio_dados + quantidade_bits
+        if fim_dados > len(fluxo):
+            break
+
         quadros.append(fluxo[inicio_dados:fim_dados])
         posicao = fim_dados
 
