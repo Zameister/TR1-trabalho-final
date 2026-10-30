@@ -414,6 +414,22 @@ def verificar_checksum(bits):
 # Detecção de erros 3: CRC-32 (IEEE 802)
 # ---------------------------------------------------------------------
 
+def resto_divisao_crc(bits):
+    """Retorna os 32 bits restantes da divisão pelo gerador do CRC."""
+    gerador = inteiro_para_bits(POLINOMIO_CRC32, 33)
+    trabalho = bits[:]
+
+    if len(trabalho) < 33:
+        return ([0] * (32 - len(trabalho)) + trabalho)[-32:]
+
+    for posicao in range(len(trabalho) - 32):
+        if trabalho[posicao] == 1:
+            for deslocamento in range(33):
+                trabalho[posicao + deslocamento] ^= gerador[deslocamento]
+
+    return trabalho[-32:]
+
+
 def calcular_crc32(bits):
     """
     Divisão polinomial (XOR) dos dados seguidos de 32 zeros pelo
@@ -421,12 +437,13 @@ def calcular_crc32(bits):
     Versão de sala de aula: sem valor inicial e sem inversão final.
     Retorna uma lista de 32 bits.
     """
-    raise NotImplementedError("Implementar: calcular_crc32")
+    bits_com_zeros = bits + [0] * 32
+    return resto_divisao_crc(bits_com_zeros)
 
 
 def adicionar_crc32(bits):
     """Acrescenta os 32 bits do CRC no final do quadro."""
-    raise NotImplementedError("Implementar: adicionar_crc32")
+    return bits + calcular_crc32(bits)
 
 
 def verificar_crc32(bits):
@@ -434,7 +451,13 @@ def verificar_crc32(bits):
     Recalcula o CRC dos dados e compara com o recebido.
     Retorna (dados, "ok") ou (None, "erro_detectado").
     """
-    raise NotImplementedError("Implementar: verificar_crc32")
+    if len(bits) < 32 or len(bits) % 8 != 0:
+        return None, "erro_detectado"
+
+    if resto_divisao_crc(bits) != [0] * 32:
+        return None, "erro_detectado"
+
+    return bits[:-32], "ok"
 
 
 # ---------------------------------------------------------------------
