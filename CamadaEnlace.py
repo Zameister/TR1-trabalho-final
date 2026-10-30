@@ -74,8 +74,8 @@ def dividir_em_quadros(bits, tamanho_quadro):
 
 def enquadrar_contagem(quadros):
     """
-    Cada quadro recebe um cabeçalho de 1 byte com o número total de
-    bytes do quadro, contando o próprio cabeçalho.
+    Cada quadro recebe um cabeçalho de 1 byte com a quantidade de bytes
+    de dados do quadro, sem contar o próprio cabeçalho.
 
     Exemplo: quadro de 2 bytes -> [00000011] + byte1 + byte2
 
@@ -95,8 +95,9 @@ def enquadrar_contagem(quadros):
 def desenquadrar_contagem(fluxo):
     """
     Lê o cabeçalho, separa o quadro e pula para o próximo cabeçalho.
-    Para quando faltam bits ou quando o cabeçalho é inválido (0 ou 1,
-    que indicariam quadro vazio, ou maior que os bits restantes).
+    Para quando faltam bits, quando o cabeçalho é zero ou quando ele
+    aponta além dos bits restantes. O cabeçalho 1 é válido e indica um
+    quadro com um byte de dados.
 
     Entrada: fluxo de bits
     Saída: lista de quadros (sem o cabeçalho)
@@ -108,7 +109,7 @@ def desenquadrar_contagem(fluxo):
         cabecalho = fluxo[posicao:posicao + 8]
         quantidade_bytes = bits_para_inteiro(cabecalho)
 
-        # Tamanhos 0 e 1 representam quadros vazios e indicam corrupção.
+        # Cabeçalho zero representa um quadro vazio e indica corrupção.
         if quantidade_bytes == 0:
             break
 
