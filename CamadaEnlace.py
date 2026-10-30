@@ -59,6 +59,9 @@ def dividir_em_quadros(bits, tamanho_quadro):
     Entrada: bits (lista de 0/1, múltiplo de 8), tamanho_quadro (int, bytes)
     Saída: lista de quadros, cada quadro é uma lista de bits
     """
+    if type(tamanho_quadro) is not int or not 1 <= tamanho_quadro <= 64:
+        raise ValueError("tamanho_quadro deve ser um inteiro entre 1 e 64 bytes")
+
     tamanho_quadro_bits = tamanho_quadro * 8
     quadros = []
 
@@ -85,7 +88,15 @@ def enquadrar_contagem(quadros):
     fluxo = []
 
     for quadro in quadros:
+        if len(quadro) == 0:
+            raise ValueError("quadro vazio não pode usar contagem")
+        if len(quadro) % 8 != 0:
+            raise ValueError("quadro deve ter tamanho múltiplo de 8 bits")
+
         quantidade_bytes = len(quadro) // 8
+        if quantidade_bytes > 255:
+            raise ValueError("quadro excede o limite de 255 bytes da contagem")
+
         cabecalho = inteiro_para_bits(quantidade_bytes, 8)
         fluxo += cabecalho + quadro
 
