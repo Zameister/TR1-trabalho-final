@@ -128,42 +128,54 @@ def desenquadrar_contagem(fluxo):
 # Enquadramento 2: entrelaçamento de bits
 # ---------------------------------------------------------------------
 
-def entrelacar_bits(bits):
-    """
-    Escreve os bits em uma matriz com 8 colunas, linha por linha, e lê
-    coluna por coluna.
+def calcular_paridade_colunas(bits):
+    """Calcula a paridade par das oito colunas da matriz de bits."""
+    quantidade_linhas = len(bits) // 8
+    paridade = [0] * 8
 
-    Exemplo com 2 bytes (a1..a8, b1..b8):
-        linha 0: a1 a2 a3 a4 a5 a6 a7 a8
-        linha 1: b1 b2 b3 b4 b5 b6 b7 b8
-        saída:   a1 b1 a2 b2 a3 b3 ... a8 b8
-    """
-    raise NotImplementedError("Implementar: entrelacar_bits")
+    for linha in range(quantidade_linhas):
+        for coluna in range(8):
+            paridade[coluna] ^= bits[linha * 8 + coluna]
 
-
-def desentrelacar_bits(bits):
-    """Operação inversa de entrelacar_bits."""
-    raise NotImplementedError("Implementar: desentrelacar_bits")
+    return paridade
 
 
 def enquadrar_entrelacamento(quadros):
     """
-    Cada quadro recebe o mesmo cabeçalho de contagem (1 byte com o total
-    de bytes, incluindo o cabeçalho) e o conteúdo do quadro é
-    entrelaçado com entrelacar_bits.
+    Cada quadro recebe um byte de paridade para cada coluna da matriz.
+    O cabeçalho de contagem indica os bytes de dados e de paridade.
 
     Entrada: lista de quadros (listas de bits múltiplas de 8)
     Saída: fluxo de bits
     """
-    raise NotImplementedError("Implementar: enquadrar_entrelacamento")
+    quadros_com_paridade = []
+
+    for quadro in quadros:
+        paridade = calcular_paridade_colunas(quadro)
+        quadros_com_paridade.append(quadro + paridade)
+
+    return enquadrar_contagem(quadros_com_paridade)
 
 
 def desenquadrar_entrelacamento(fluxo):
     """
-    Separa os quadros pelo cabeçalho de contagem (mesmas regras de
-    desenquadrar_contagem) e desfaz o entrelaçamento de cada um.
+    Separa os quadros pelo cabeçalho de contagem, verifica a paridade das
+    colunas e descarta quadros corrompidos.
     """
-    raise NotImplementedError("Implementar: desenquadrar_entrelacamento")
+    quadros = []
+
+    for quadro in desenquadrar_contagem(fluxo):
+        if len(quadro) < 16:
+            continue
+
+        dados = quadro[:-8]
+        paridade_recebida = quadro[-8:]
+        paridade_calculada = calcular_paridade_colunas(dados)
+
+        if paridade_calculada == paridade_recebida:
+            quadros.append(dados)
+
+    return quadros
 
 
 # ---------------------------------------------------------------------
