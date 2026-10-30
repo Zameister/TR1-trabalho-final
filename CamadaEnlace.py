@@ -470,7 +470,22 @@ def codificar_hamming_byte(byte):
     paridades; cada paridade p cobre as posições cujo número tem o bit p
     ligado (paridade par).
     """
-    raise NotImplementedError("Implementar: codificar_hamming_byte")
+    if len(byte) != 8 or any(bit not in (0, 1) for bit in byte):
+        return []
+
+    codigo = [0] * 12
+
+    for posicao, bit in zip(POSICOES_DADOS_HAMMING, byte):
+        codigo[posicao - 1] = bit
+
+    for posicao_paridade in POSICOES_PARIDADE_HAMMING:
+        soma = 0
+        for posicao in range(1, 13):
+            if posicao & posicao_paridade:
+                soma ^= codigo[posicao - 1]
+        codigo[posicao_paridade - 1] = soma
+
+    return codigo
 
 
 def decodificar_hamming_bloco(bloco):
@@ -481,7 +496,32 @@ def decodificar_hamming_bloco(bloco):
     Retorna (8 bits de dados, situação), situação em "ok", "corrigido"
     ou "erro_detectado".
     """
-    raise NotImplementedError("Implementar: decodificar_hamming_bloco")
+    if len(bloco) != 12 or any(bit not in (0, 1) for bit in bloco):
+        return None, "erro_detectado"
+
+    sindrome = 0
+    for posicao_paridade in POSICOES_PARIDADE_HAMMING:
+        soma = 0
+        for posicao in range(1, 13):
+            if posicao & posicao_paridade:
+                soma ^= bloco[posicao - 1]
+        if soma != 0:
+            sindrome += posicao_paridade
+
+    if sindrome > 12:
+        return None, "erro_detectado"
+
+    situacao = "ok"
+    bloco_corrigido = bloco[:]
+    if sindrome != 0:
+        bloco_corrigido[sindrome - 1] ^= 1
+        situacao = "corrigido"
+
+    dados = []
+    for posicao in POSICOES_DADOS_HAMMING:
+        dados.append(bloco_corrigido[posicao - 1])
+
+    return dados, situacao
 
 
 def adicionar_hamming(bits):
@@ -489,7 +529,17 @@ def adicionar_hamming(bits):
     Codifica cada byte em 12 bits e completa o resultado com zeros até
     um múltiplo de 8 (sobram 0 ou 4 bits de preenchimento).
     """
-    raise NotImplementedError("Implementar: adicionar_hamming")
+    if len(bits) % 8 != 0:
+        return []
+
+    resultado = []
+    for inicio in range(0, len(bits), 8):
+        resultado += codificar_hamming_byte(bits[inicio:inicio + 8])
+
+    while len(resultado) % 8 != 0:
+        resultado.append(0)
+
+    return resultado
 
 
 def verificar_hamming(bits):
@@ -498,7 +548,31 @@ def verificar_hamming(bits):
     ignorado). Retorna (dados, "ok"), (dados, "corrigido") se algum bit
     foi corrigido, ou (None, "erro_detectado").
     """
-    raise NotImplementedError("Implementar: verificar_hamming")
+    if len(bits) < 12 or len(bits) % 8 != 0:
+        return None, "erro_detectado"
+
+    resto = len(bits) % 12
+    if resto not in (0, 4):
+        return None, "erro_detectado"
+
+    dados = []
+    situacao = "ok"
+    quantidade_blocos = len(bits) // 12
+
+    for indice in range(quantidade_blocos):
+        inicio = indice * 12
+        bloco, situacao_bloco = decodificar_hamming_bloco(bits[inicio:inicio + 12])
+        if situacao_bloco == "erro_detectado":
+            return None, "erro_detectado"
+
+        dados += bloco
+        if situacao_bloco == "corrigido":
+            situacao = "corrigido"
+
+    if not dados:
+        return None, "erro_detectado"
+
+    return dados, situacao
 
 
 # ---------------------------------------------------------------------
