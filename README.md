@@ -76,14 +76,15 @@ Detalhes que o enunciado não especifica e que foram decididos pelo grupo:
 
 1. **Ordem no enlace**: o controle de erro é calculado sobre os dados de cada quadro e o enquadramento vem por fora, para que o receptor consiga primeiro separar os quadros e depois verificar cada um.
 2. **Banda-base x portadora**: o sinal banda-base é sempre gerado e mostrado. Se uma modulação por portadora for escolhida, é o sinal modulado que passa pelo meio; os moduladores recebem os bits como NRZ (bit 1 e bit 0 levados à portadora como níveis diferentes de amplitude, frequência ou fase).
-3. **Paridade**: o bit de paridade ocupa 1 byte (sete zeros + paridade) para o quadro continuar múltiplo de 8.
-4. **Checksum**: 16 bits, soma em complemento de 1 com wrap-around.
-5. **CRC-32**: polinômio IEEE 802 (`0x04C11DB7`), divisão polinomial sem valor inicial e sem inversão final.
-6. **Hamming**: Hamming(12,8) aplicado a cada byte; corrige 1 bit por bloco de 12.
-7. **Entrelaçamento de bits**: cabeçalho de contagem + bits do quadro escritos em uma matriz de 8 colunas por linhas e lidos por colunas.
-8. **Bipolar**: AMI (0 → 0 V; 1 alterna +V e −V).
-9. **Manchester**: XOR do NRZ com o clock (1 → alto/baixo; 0 → baixo/alto).
-10. **8PSK**: fases múltiplas de 45° com código Gray. **32-QAM**: constelação em cruz (6×6 sem os cantos).
+3. **Contagem de caracteres**: o cabeçalho de 1 byte guarda só a quantidade de bytes de dados, sem contar o próprio cabeçalho (exemplo `3 1 2 3 | 4 4 6 7 8` do slide 28 da aula 08).
+4. **Paridade**: paridade par (slide 18 da aula 09). O bit é enviado no fim de 1 byte (sete zeros + paridade) para o quadro continuar múltiplo de 8; os zeros não alteram a paridade.
+5. **Checksum**: algoritmo dos slides 26 e 27 da aula 09, com segmentos de 8 bits: o transmissor soma os segmentos em complemento de 1 (wrap-around) e envia o complemento da soma; o receptor soma tudo, inclusive o checksum, complementa e aceita se der zero.
+6. **CRC-32**: polinômio IEEE 802 (`0x04C11DB7`); divisão por XOR como nos slides 31 e 32 da aula 09 (dados + 32 zeros no transmissor; no receptor, o quadro inteiro dividido pelo gerador tem que deixar resto zero).
+7. **Hamming**: mesma regra do Hamming(11,7) dos slides (paridades nas posições potência de 2, paridade par), aplicada a blocos de 8 bits, ou seja, Hamming(12,8); corrige 1 bit por bloco.
+8. **Entrelaçamento**: como no slide 23 da aula 09: os dados do quadro formam uma matriz (um byte por linha), as linhas são enviadas de cima para baixo e da esquerda para a direita e a última linha leva a paridade par de cada coluna. O receptor recalcula a paridade das colunas e descarta o quadro se alguma não bater. Por ser um método de enquadramento no enunciado, cada quadro começa com o cabeçalho de contagem.
+9. **Bipolar**: AMI (0 → 0 V; 1 alterna +V e −V).
+10. **Manchester**: XOR do NRZ com o clock (1 → alto/baixo; 0 → baixo/alto).
+11. **8PSK**: fases múltiplas de 45° com código Gray. **32-QAM**: constelação em cruz (6×6 sem os cantos).
 
 ## Organização do repositório
 

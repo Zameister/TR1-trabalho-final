@@ -97,15 +97,42 @@ def teste_enquadramento_lixo(tipo):
 
 
 def teste_contagem_exemplo():
-    quadros = [byte(0x41) + byte(0x42)]
-    assert enlace.enquadrar_contagem(quadros) == byte(3) + byte(0x41) + byte(0x42)
+    # slide 28 da aula 08: o cabeçalho conta só os bytes de dados
+    quadros = [byte(1) + byte(2) + byte(3), byte(4) + byte(6) + byte(7) + byte(8)]
+    esperado = byte(3) + byte(1) + byte(2) + byte(3) + byte(4) + byte(4) + byte(6) + byte(7) + byte(8)
+    assert enlace.enquadrar_contagem(quadros) == esperado
+
+
+# Matriz do slide 24 da aula 09 (7 bits por linha, aqui com um 0 na
+# frente para virar byte) e a linha de paridade das colunas.
+LINHAS_SLIDE = ["1001110", "1100101", "1110100", "1110111",
+                "1101111", "1110010", "1101011"]
+PARIDADE_SLIDE = "1011110"
+
+
+def bits_texto(texto):
+    return [int(c) for c in texto]
 
 
 def teste_entrelacamento_exemplo():
-    a = [1, 1, 1, 1, 1, 1, 1, 1]
-    b = [0, 0, 0, 0, 0, 0, 0, 0]
-    assert enlace.entrelacar_bits(a + b) == [1, 0] * 8
-    assert enlace.desentrelacar_bits([1, 0] * 8) == a + b
+    dados = []
+    for linha in LINHAS_SLIDE:
+        dados += bits_texto("0" + linha)
+    paridade = bits_texto("0" + PARIDADE_SLIDE)
+    fluxo = enlace.enquadrar_entrelacamento([dados])
+    assert fluxo == byte(8) + dados + paridade
+    assert enlace.desenquadrar_entrelacamento(fluxo) == [dados]
+
+
+def teste_entrelacamento_rajada():
+    """Rajada de 6 bits (como no slide): o quadro tem que ser descartado."""
+    dados = []
+    for linha in LINHAS_SLIDE:
+        dados += bits_texto("0" + linha)
+    fluxo = enlace.enquadrar_entrelacamento([dados])
+    for posicao in range(8 + 13, 8 + 19):    # 6 bits seguidos da 2a/3a linha
+        fluxo[posicao] ^= 1
+    assert enlace.desenquadrar_entrelacamento(fluxo) == []
 
 
 def teste_insercao_bytes_exemplo():
@@ -157,9 +184,12 @@ def teste_controle_lixo(tipo):
 
 
 def teste_checksum_exemplo():
-    # 0x0001 + 0xF203 = 0xF204 -> complemento = 0x0DFB
-    dados = byte(0x00) + byte(0x01) + byte(0xF2) + byte(0x03)
-    assert enlace.calcular_checksum(dados) == 0x0DFB
+    # slide 26 da aula 09: 10101001 + 00111001 = 11100010 -> 00011101
+    dados = bits_texto("10101001") + bits_texto("00111001")
+    assert enlace.calcular_checksum(dados) == 0b00011101
+    # slide 27: no receptor a soma de tudo complementada dá zero
+    recebido = dados + bits_texto("00011101")
+    assert enlace.verificar_checksum(recebido) == (dados, "ok")
 
 
 def teste_crc_exemplo():
@@ -169,9 +199,14 @@ def teste_crc_exemplo():
 
 
 def teste_hamming_exemplo():
-    # dados 1011 0000 -> posições 3,5,6,7 = 1,0,1,1
-    codigo = enlace.codificar_hamming_byte([1, 0, 1, 1, 0, 0, 0, 0])
-    assert codigo == [0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0]
+    # Exemplo 1 dos slides (aula 09): dados 1 101 001 nas posições 3,5..7,9..11
+    # dão P1=0, P2=1, P4=0, P8=1 -> 01101011001. Com 8 bits, o 8º bit de
+    # dados (posição 12) é 0 e não muda nenhuma paridade.
+    codigo = enlace.codificar_hamming_byte([1, 1, 0, 1, 0, 0, 1, 0])
+    assert codigo == bits_texto("011010110010")
+    # erro no quinto bit, como no slide 45: a síndrome aponta a posição 5
+    recebido = bits_texto("011000110010")
+    assert enlace.decodificar_hamming_bloco(recebido) == ([1, 1, 0, 1, 0, 0, 1, 0], "corrigido")
 
 
 # ---------------------------------------------------------------------
@@ -277,7 +312,8 @@ def main():
 
     print("\n== Camada de enlace: enquadramento ==")
     rodar("exemplo contagem", teste_contagem_exemplo)
-    rodar("exemplo entrelaçamento", teste_entrelacamento_exemplo)
+    rodar("exemplo entrelaçamento (slide)", teste_entrelacamento_exemplo)
+    rodar("entrelaçamento detecta rajada", teste_entrelacamento_rajada)
     rodar("exemplo inserção de bytes", teste_insercao_bytes_exemplo)
     rodar("exemplo inserção de bits", teste_insercao_bits_exemplo)
     for tipo in ENQUADRAMENTOS:
