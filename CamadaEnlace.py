@@ -557,6 +557,8 @@ def verificar_hamming(bits):
     resto = len(bits) % 12
     if resto not in (0, 4):
         return None, "erro_detectado"
+    if resto == 4 and bits[-4:] != [0, 0, 0, 0]:
+        return None, "erro_detectado"
 
     dados = []
     situacao = "ok"
