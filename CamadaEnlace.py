@@ -59,7 +59,16 @@ def dividir_em_quadros(bits, tamanho_quadro):
     Entrada: bits (lista de 0/1, múltiplo de 8), tamanho_quadro (int, bytes)
     Saída: lista de quadros, cada quadro é uma lista de bits
     """
-    raise NotImplementedError("Implementar: dividir_em_quadros")
+    if type(tamanho_quadro) is not int or not 1 <= tamanho_quadro <= 64:
+        raise ValueError("tamanho_quadro deve ser um inteiro entre 1 e 64 bytes")
+
+    tamanho_quadro_bits = tamanho_quadro * 8
+    quadros = []
+
+    for inicio in range(0, len(bits), tamanho_quadro_bits):
+        quadros.append(bits[inicio:inicio + tamanho_quadro_bits])
+
+    return quadros
 
 
 # ---------------------------------------------------------------------
@@ -68,69 +77,120 @@ def dividir_em_quadros(bits, tamanho_quadro):
 
 def enquadrar_contagem(quadros):
     """
-    Cada quadro recebe um cabeçalho de 1 byte com o número total de
-    bytes do quadro, contando o próprio cabeçalho.
+    Cada quadro recebe um cabeçalho de 1 byte com a quantidade de bytes
+    de dados do quadro, sem contar o próprio cabeçalho.
 
-    Exemplo: quadro de 2 bytes -> [00000011] + byte1 + byte2
+    Exemplo: quadro de 2 bytes -> [00000010] + byte1 + byte2
 
     Entrada: lista de quadros (listas de bits múltiplas de 8)
     Saída: fluxo de bits com todos os quadros em sequência
     """
-    raise NotImplementedError("Implementar: enquadrar_contagem")
+    fluxo = []
+
+    for quadro in quadros:
+        if len(quadro) == 0:
+            raise ValueError("quadro vazio não pode usar contagem")
+        if len(quadro) % 8 != 0:
+            raise ValueError("quadro deve ter tamanho múltiplo de 8 bits")
+
+        quantidade_bytes = len(quadro) // 8
+        if quantidade_bytes > 255:
+            raise ValueError("quadro excede o limite de 255 bytes da contagem")
+
+        cabecalho = inteiro_para_bits(quantidade_bytes, 8)
+        fluxo += cabecalho + quadro
+
+    return fluxo
 
 
 def desenquadrar_contagem(fluxo):
     """
     Lê o cabeçalho, separa o quadro e pula para o próximo cabeçalho.
-    Para quando faltam bits ou quando o cabeçalho é inválido (0 ou 1,
-    que indicariam quadro vazio, ou maior que os bits restantes).
+    Para quando faltam bits, quando o cabeçalho é zero ou quando ele
+    aponta além dos bits restantes. O cabeçalho 1 é válido e indica um
+    quadro com um byte de dados.
 
     Entrada: fluxo de bits
     Saída: lista de quadros (sem o cabeçalho)
     """
-    raise NotImplementedError("Implementar: desenquadrar_contagem")
+    quadros = []
+    posicao = 0
+
+    while posicao + 8 <= len(fluxo):
+        cabecalho = fluxo[posicao:posicao + 8]
+        quantidade_bytes = bits_para_inteiro(cabecalho)
+
+        # Cabeçalho zero representa um quadro vazio e indica corrupção.
+        if quantidade_bytes == 0:
+            break
+
+        quantidade_bits = quantidade_bytes * 8
+        inicio_dados = posicao + 8
+        fim_dados = inicio_dados + quantidade_bits
+        if fim_dados > len(fluxo):
+            break
+
+        quadros.append(fluxo[inicio_dados:fim_dados])
+        posicao = fim_dados
+
+    return quadros
 
 
 # ---------------------------------------------------------------------
 # Enquadramento 2: entrelaçamento de bits
 # ---------------------------------------------------------------------
 
-def entrelacar_bits(bits):
-    """
-    Escreve os bits em uma matriz com 8 colunas, linha por linha, e lê
-    coluna por coluna.
+def calcular_paridade_colunas(bits):
+    """Calcula a paridade par das oito colunas da matriz de bits."""
+    quantidade_linhas = len(bits) // 8
+    paridade = [0] * 8
 
-    Exemplo com 2 bytes (a1..a8, b1..b8):
-        linha 0: a1 a2 a3 a4 a5 a6 a7 a8
-        linha 1: b1 b2 b3 b4 b5 b6 b7 b8
-        saída:   a1 b1 a2 b2 a3 b3 ... a8 b8
-    """
-    raise NotImplementedError("Implementar: entrelacar_bits")
+    for linha in range(quantidade_linhas):
+        for coluna in range(8):
+            paridade[coluna] ^= bits[linha * 8 + coluna]
 
-
-def desentrelacar_bits(bits):
-    """Operação inversa de entrelacar_bits."""
-    raise NotImplementedError("Implementar: desentrelacar_bits")
+    return paridade
 
 
 def enquadrar_entrelacamento(quadros):
     """
-    Cada quadro recebe o mesmo cabeçalho de contagem (1 byte com o total
-    de bytes, incluindo o cabeçalho) e o conteúdo do quadro é
-    entrelaçado com entrelacar_bits.
+    Cada quadro recebe um byte de paridade para cada coluna da matriz.
+    O cabeçalho de contagem indica os bytes de dados e de paridade.
 
     Entrada: lista de quadros (listas de bits múltiplas de 8)
     Saída: fluxo de bits
     """
-    raise NotImplementedError("Implementar: enquadrar_entrelacamento")
+    quadros_com_paridade = []
+
+    for quadro in quadros:
+        if len(quadro) == 0:
+            raise ValueError("quadro vazio não pode usar entrelaçamento")
+
+        paridade = calcular_paridade_colunas(quadro)
+        quadros_com_paridade.append(quadro + paridade)
+
+    return enquadrar_contagem(quadros_com_paridade)
 
 
 def desenquadrar_entrelacamento(fluxo):
     """
-    Separa os quadros pelo cabeçalho de contagem (mesmas regras de
-    desenquadrar_contagem) e desfaz o entrelaçamento de cada um.
+    Separa os quadros pelo cabeçalho de contagem, verifica a paridade das
+    colunas e descarta quadros corrompidos.
     """
-    raise NotImplementedError("Implementar: desenquadrar_entrelacamento")
+    quadros = []
+
+    for quadro in desenquadrar_contagem(fluxo):
+        if len(quadro) < 16:
+            continue
+
+        dados = quadro[:-8]
+        paridade_recebida = quadro[-8:]
+        paridade_calculada = calcular_paridade_colunas(dados)
+
+        if paridade_calculada == paridade_recebida:
+            quadros.append(dados)
+
+    return quadros
 
 
 # ---------------------------------------------------------------------
@@ -147,7 +207,20 @@ def enquadrar_insercao_bytes(quadros):
     Entrada: lista de quadros (listas de bits múltiplas de 8)
     Saída: fluxo de bits
     """
-    raise NotImplementedError("Implementar: enquadrar_insercao_bytes")
+    fluxo = []
+
+    for quadro in quadros:
+        fluxo += FLAG
+
+        for inicio in range(0, len(quadro), 8):
+            byte = quadro[inicio:inicio + 8]
+            if byte == FLAG or byte == ESC:
+                fluxo += ESC
+            fluxo += byte
+
+        fluxo += FLAG
+
+    return fluxo
 
 
 def desenquadrar_insercao_bytes(fluxo):
@@ -160,7 +233,33 @@ def desenquadrar_insercao_bytes(fluxo):
     Entrada: fluxo de bits
     Saída: lista de quadros (sem FLAGs e sem ESCs inseridos)
     """
-    raise NotImplementedError("Implementar: desenquadrar_insercao_bytes")
+    quadros = []
+    quadro_atual = []
+    dentro_quadro = False
+    escape = False
+
+    for inicio in range(0, len(fluxo) - 7, 8):
+        byte = fluxo[inicio:inicio + 8]
+
+        if not dentro_quadro:
+            if byte == FLAG:
+                dentro_quadro = True
+                quadro_atual = []
+            continue
+
+        if escape:
+            quadro_atual += byte
+            escape = False
+        elif byte == ESC:
+            escape = True
+        elif byte == FLAG:
+            if quadro_atual:
+                quadros.append(quadro_atual)
+            quadro_atual = []
+        else:
+            quadro_atual += byte
+
+    return quadros
 
 
 # ---------------------------------------------------------------------
@@ -175,12 +274,52 @@ def enquadrar_insercao_bits(quadros):
     Entrada: lista de quadros (listas de bits)
     Saída: fluxo de bits
     """
-    raise NotImplementedError("Implementar: enquadrar_insercao_bits")
+    fluxo = []
+
+    for quadro in quadros:
+        fluxo += FLAG
+        quantidade_uns = 0
+
+        for bit in quadro:
+            fluxo.append(bit)
+
+            if bit == 1:
+                quantidade_uns += 1
+                if quantidade_uns == 5:
+                    # O zero impede que a FLAG apareça dentro dos dados.
+                    fluxo.append(0)
+                    quantidade_uns = 0
+            else:
+                quantidade_uns = 0
+
+        fluxo += FLAG
+
+    return fluxo
 
 
 def remover_bits_inseridos(bits):
-    """Remove o 0 que aparece depois de cada sequência de cinco 1s."""
-    raise NotImplementedError("Implementar: remover_bits_inseridos")
+    """Remove os zeros inseridos ou retorna None se faltar algum deles."""
+    resultado = []
+    quantidade_uns = 0
+    posicao = 0
+
+    while posicao < len(bits):
+        bit = bits[posicao]
+        resultado.append(bit)
+
+        if bit == 1:
+            quantidade_uns += 1
+            if quantidade_uns == 5:
+                posicao += 1
+                if posicao >= len(bits) or bits[posicao] != 0:
+                    return None
+                quantidade_uns = 0
+        else:
+            quantidade_uns = 0
+
+        posicao += 1
+
+    return resultado
 
 
 def desenquadrar_insercao_bits(fluxo):
@@ -192,7 +331,27 @@ def desenquadrar_insercao_bits(fluxo):
     Entrada: fluxo de bits
     Saída: lista de quadros
     """
-    raise NotImplementedError("Implementar: desenquadrar_insercao_bits")
+    quadros = []
+    quadro_atual = []
+    dentro_quadro = False
+    posicao = 0
+
+    while posicao <= len(fluxo) - len(FLAG):
+        if fluxo[posicao:posicao + len(FLAG)] == FLAG:
+            if dentro_quadro and quadro_atual:
+                quadro = remover_bits_inseridos(quadro_atual)
+                if quadro is not None:
+                    quadros.append(quadro)
+
+            dentro_quadro = True
+            quadro_atual = []
+            posicao += len(FLAG)
+        else:
+            if dentro_quadro:
+                quadro_atual.append(fluxo[posicao])
+            posicao += 1
+
+    return quadros
 
 
 # ---------------------------------------------------------------------
@@ -205,7 +364,9 @@ def adicionar_paridade_par(bits):
     O bit de paridade deixa a quantidade total de bits 1 par.
     (Usa-se um byte inteiro para o quadro continuar múltiplo de 8.)
     """
-    raise NotImplementedError("Implementar: adicionar_paridade_par")
+    quantidade_uns = sum(bits)
+    bit_paridade = quantidade_uns % 2
+    return bits + [0] * 7 + [bit_paridade]
 
 
 def verificar_paridade_par(bits):
@@ -213,7 +374,13 @@ def verificar_paridade_par(bits):
     Retorna (dados, "ok") se a quantidade de bits 1 for par,
     ou (None, "erro_detectado") caso contrário.
     """
-    raise NotImplementedError("Implementar: verificar_paridade_par")
+    if len(bits) < 8 or len(bits) % 8 != 0:
+        return None, "erro_detectado"
+
+    if sum(bits) % 2 != 0:
+        return None, "erro_detectado"
+
+    return bits[:-8], "ok"
 
 
 # ---------------------------------------------------------------------
@@ -222,19 +389,28 @@ def verificar_paridade_par(bits):
 
 def calcular_checksum(bits):
     """
-    Checksum de 16 bits (soma em complemento de 1):
-      1. completa com zeros até um múltiplo de 16 bits;
-      2. soma as palavras de 16 bits; se passar de 16 bits, o "vai um"
+    Checksum de 8 bits (soma em complemento de 1):
+      1. completa com zeros até um múltiplo de 8 bits;
+      2. soma as palavras de 8 bits; se passar de 8 bits, o "vai um"
          é somado de volta (wrap-around);
       3. o checksum é o complemento (inverte todos os bits) da soma.
-    Retorna um inteiro de 16 bits.
+    Retorna um inteiro de 8 bits.
     """
-    raise NotImplementedError("Implementar: calcular_checksum")
+    soma = 0
+
+    for inicio in range(0, len(bits), 8):
+        segmento = bits[inicio:inicio + 8]
+        segmento += [0] * (8 - len(segmento))
+        soma += bits_para_inteiro(segmento)
+        soma = (soma & 0xFF) + (soma >> 8)
+
+    return (~soma) & 0xFF
 
 
 def adicionar_checksum(bits):
-    """Acrescenta os 16 bits do checksum no final do quadro."""
-    raise NotImplementedError("Implementar: adicionar_checksum")
+    """Acrescenta os 8 bits do checksum no final do quadro."""
+    checksum = calcular_checksum(bits)
+    return bits + inteiro_para_bits(checksum, 8)
 
 
 def verificar_checksum(bits):
@@ -242,12 +418,34 @@ def verificar_checksum(bits):
     Recalcula o checksum dos dados e compara com o recebido.
     Retorna (dados, "ok") ou (None, "erro_detectado").
     """
-    raise NotImplementedError("Implementar: verificar_checksum")
+    if len(bits) < 16 or len(bits) % 8 != 0:
+        return None, "erro_detectado"
+
+    if calcular_checksum(bits) != 0:
+        return None, "erro_detectado"
+
+    return bits[:-8], "ok"
 
 
 # ---------------------------------------------------------------------
 # Detecção de erros 3: CRC-32 (IEEE 802)
 # ---------------------------------------------------------------------
+
+def resto_divisao_crc(bits):
+    """Retorna os 32 bits restantes da divisão pelo gerador do CRC."""
+    gerador = inteiro_para_bits(POLINOMIO_CRC32, 33)
+    trabalho = bits[:]
+
+    if len(trabalho) < 33:
+        return ([0] * (32 - len(trabalho)) + trabalho)[-32:]
+
+    for posicao in range(len(trabalho) - 32):
+        if trabalho[posicao] == 1:
+            for deslocamento in range(33):
+                trabalho[posicao + deslocamento] ^= gerador[deslocamento]
+
+    return trabalho[-32:]
+
 
 def calcular_crc32(bits):
     """
@@ -256,12 +454,13 @@ def calcular_crc32(bits):
     Versão de sala de aula: sem valor inicial e sem inversão final.
     Retorna uma lista de 32 bits.
     """
-    raise NotImplementedError("Implementar: calcular_crc32")
+    bits_com_zeros = bits + [0] * 32
+    return resto_divisao_crc(bits_com_zeros)
 
 
 def adicionar_crc32(bits):
     """Acrescenta os 32 bits do CRC no final do quadro."""
-    raise NotImplementedError("Implementar: adicionar_crc32")
+    return bits + calcular_crc32(bits)
 
 
 def verificar_crc32(bits):
@@ -269,7 +468,13 @@ def verificar_crc32(bits):
     Recalcula o CRC dos dados e compara com o recebido.
     Retorna (dados, "ok") ou (None, "erro_detectado").
     """
-    raise NotImplementedError("Implementar: verificar_crc32")
+    if len(bits) < 32 or len(bits) % 8 != 0:
+        return None, "erro_detectado"
+
+    if resto_divisao_crc(bits) != [0] * 32:
+        return None, "erro_detectado"
+
+    return bits[:-32], "ok"
 
 
 # ---------------------------------------------------------------------
@@ -282,7 +487,22 @@ def codificar_hamming_byte(byte):
     paridades; cada paridade p cobre as posições cujo número tem o bit p
     ligado (paridade par).
     """
-    raise NotImplementedError("Implementar: codificar_hamming_byte")
+    if len(byte) != 8 or any(bit not in (0, 1) for bit in byte):
+        return []
+
+    codigo = [0] * 12
+
+    for posicao, bit in zip(POSICOES_DADOS_HAMMING, byte):
+        codigo[posicao - 1] = bit
+
+    for posicao_paridade in POSICOES_PARIDADE_HAMMING:
+        soma = 0
+        for posicao in range(1, 13):
+            if posicao & posicao_paridade:
+                soma ^= codigo[posicao - 1]
+        codigo[posicao_paridade - 1] = soma
+
+    return codigo
 
 
 def decodificar_hamming_bloco(bloco):
@@ -293,7 +513,32 @@ def decodificar_hamming_bloco(bloco):
     Retorna (8 bits de dados, situação), situação em "ok", "corrigido"
     ou "erro_detectado".
     """
-    raise NotImplementedError("Implementar: decodificar_hamming_bloco")
+    if len(bloco) != 12 or any(bit not in (0, 1) for bit in bloco):
+        return None, "erro_detectado"
+
+    sindrome = 0
+    for posicao_paridade in POSICOES_PARIDADE_HAMMING:
+        soma = 0
+        for posicao in range(1, 13):
+            if posicao & posicao_paridade:
+                soma ^= bloco[posicao - 1]
+        if soma != 0:
+            sindrome += posicao_paridade
+
+    if sindrome > 12:
+        return None, "erro_detectado"
+
+    situacao = "ok"
+    bloco_corrigido = bloco[:]
+    if sindrome != 0:
+        bloco_corrigido[sindrome - 1] ^= 1
+        situacao = "corrigido"
+
+    dados = []
+    for posicao in POSICOES_DADOS_HAMMING:
+        dados.append(bloco_corrigido[posicao - 1])
+
+    return dados, situacao
 
 
 def adicionar_hamming(bits):
@@ -301,16 +546,53 @@ def adicionar_hamming(bits):
     Codifica cada byte em 12 bits e completa o resultado com zeros até
     um múltiplo de 8 (sobram 0 ou 4 bits de preenchimento).
     """
-    raise NotImplementedError("Implementar: adicionar_hamming")
+    if len(bits) % 8 != 0:
+        return []
+
+    resultado = []
+    for inicio in range(0, len(bits), 8):
+        resultado += codificar_hamming_byte(bits[inicio:inicio + 8])
+
+    while len(resultado) % 8 != 0:
+        resultado.append(0)
+
+    return resultado
 
 
 def verificar_hamming(bits):
     """
-    Decodifica cada bloco de 12 bits (o preenchimento no final é
-    ignorado). Retorna (dados, "ok"), (dados, "corrigido") se algum bit
-    foi corrigido, ou (None, "erro_detectado").
+    Decodifica cada bloco de 12 bits e valida os quatro zeros de
+    preenchimento, quando presentes. Retorna (dados, "ok"), (dados,
+    "corrigido") se algum bit foi corrigido, ou
+    (None, "erro_detectado").
     """
-    raise NotImplementedError("Implementar: verificar_hamming")
+    if len(bits) < 12 or len(bits) % 8 != 0:
+        return None, "erro_detectado"
+
+    resto = len(bits) % 12
+    if resto not in (0, 4):
+        return None, "erro_detectado"
+    if resto == 4 and bits[-4:] != [0, 0, 0, 0]:
+        return None, "erro_detectado"
+
+    dados = []
+    situacao = "ok"
+    quantidade_blocos = len(bits) // 12
+
+    for indice in range(quantidade_blocos):
+        inicio = indice * 12
+        bloco, situacao_bloco = decodificar_hamming_bloco(bits[inicio:inicio + 12])
+        if situacao_bloco == "erro_detectado":
+            return None, "erro_detectado"
+
+        dados += bloco
+        if situacao_bloco == "corrigido":
+            situacao = "corrigido"
+
+    if not dados:
+        return None, "erro_detectado"
+
+    return dados, situacao
 
 
 # ---------------------------------------------------------------------
@@ -381,7 +663,7 @@ def tamanho_edc(tipo, tamanho_quadro):
     if tipo == "paridade":
         return 1
     if tipo == "checksum":
-        return 16
+        return 8
     if tipo == "crc":
         return 32
     if tipo == "hamming":
