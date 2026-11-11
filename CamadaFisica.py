@@ -79,17 +79,23 @@ CONSTELACAO_32QAM = criar_constelacao_32qam()
 
 def media(valores):
     """Média aritmética de uma lista de números."""
-    raise NotImplementedError("Implementar: media")
+    return sum(valores) / len(valores)
 
 
 def dividir_em_janelas(sinal, tamanho):
     """Divide o sinal em pedaços de 'tamanho' amostras (ignora sobra)."""
-    raise NotImplementedError("Implementar: dividir_em_janelas")
+    janelas = []
+    for inicio in range(0, len(sinal) - tamanho + 1, tamanho):
+        janelas.append(sinal[inicio:inicio + tamanho])
+    return janelas
 
 
 def completar_bits(bits, bits_por_simbolo):
     """Completa com zeros até um múltiplo de bits_por_simbolo."""
-    raise NotImplementedError("Implementar: completar_bits")
+    sobra = len(bits) % bits_por_simbolo
+    if sobra == 0:
+        return list(bits)
+    return list(bits) + [0] * (bits_por_simbolo - sobra)
 
 
 def gerar_portadora(amplitude, ciclos, fase):
@@ -97,7 +103,11 @@ def gerar_portadora(amplitude, ciclos, fase):
     Gera um símbolo: amplitude * cos(2*pi*ciclos*n/N + fase),
     com n = 0 .. N-1 e N = AMOSTRAS_POR_SIMBOLO.
     """
-    raise NotImplementedError("Implementar: gerar_portadora")
+    simbolo = []
+    for n in range(AMOSTRAS_POR_SIMBOLO):
+        angulo = 2 * math.pi * ciclos * n / AMOSTRAS_POR_SIMBOLO + fase
+        simbolo.append(amplitude * math.cos(angulo))
+    return simbolo
 
 
 def correlacionar(janela, ciclos):
@@ -106,7 +116,14 @@ def correlacionar(janela, ciclos):
     Retorna (I, Q) tais que o símbolo A*cos(wt + fase) dá
     I = A*cos(fase) e Q = A*sin(fase).
     """
-    raise NotImplementedError("Implementar: correlacionar")
+    total_i = 0.0
+    total_q = 0.0
+    for n, amostra in enumerate(janela):
+        angulo = 2 * math.pi * ciclos * n / AMOSTRAS_POR_SIMBOLO
+        total_i += amostra * math.cos(angulo)
+        total_q -= amostra * math.sin(angulo)
+    fator = 2 / AMOSTRAS_POR_SIMBOLO
+    return total_i * fator, total_q * fator
 
 
 # ---------------------------------------------------------------------
@@ -115,12 +132,19 @@ def correlacionar(janela, ciclos):
 
 def codificar_nrz_polar(bits):
     """Bit 1 -> +TENSAO; bit 0 -> -TENSAO, durante o bit inteiro."""
-    raise NotImplementedError("Implementar: codificar_nrz_polar")
+    sinal = []
+    for bit in bits:
+        nivel = TENSAO if bit == 1 else -TENSAO
+        sinal += [nivel] * AMOSTRAS_POR_BIT
+    return sinal
 
 
 def decodificar_nrz_polar(sinal):
     """Média do bit maior que 0 V -> 1; senão -> 0."""
-    raise NotImplementedError("Implementar: decodificar_nrz_polar")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_BIT):
+        bits.append(1 if media(janela) > 0 else 0)
+    return bits
 
 
 def codificar_manchester(bits):
@@ -129,12 +153,25 @@ def codificar_manchester(bits):
     bit 1 -> +TENSAO na primeira metade e -TENSAO na segunda;
     bit 0 -> -TENSAO na primeira metade e +TENSAO na segunda.
     """
-    raise NotImplementedError("Implementar: codificar_manchester")
+    metade = AMOSTRAS_POR_BIT // 2
+    sinal = []
+    for bit in bits:
+        if bit == 1:
+            sinal += [TENSAO] * metade + [-TENSAO] * metade
+        else:
+            sinal += [-TENSAO] * metade + [TENSAO] * metade
+    return sinal
 
 
 def decodificar_manchester(sinal):
     """Primeira metade maior que a segunda -> 1; senão -> 0."""
-    raise NotImplementedError("Implementar: decodificar_manchester")
+    metade = AMOSTRAS_POR_BIT // 2
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_BIT):
+        primeira = media(janela[:metade])
+        segunda = media(janela[metade:])
+        bits.append(1 if primeira > segunda else 0)
+    return bits
 
 
 def codificar_bipolar(bits):
@@ -142,12 +179,23 @@ def codificar_bipolar(bits):
     Bipolar (AMI): bit 0 -> 0 V; bit 1 -> alterna entre +TENSAO e
     -TENSAO, começando por +TENSAO.
     """
-    raise NotImplementedError("Implementar: codificar_bipolar")
+    sinal = []
+    proximo_nivel = TENSAO
+    for bit in bits:
+        if bit == 1:
+            sinal += [proximo_nivel] * AMOSTRAS_POR_BIT
+            proximo_nivel = -proximo_nivel
+        else:
+            sinal += [0.0] * AMOSTRAS_POR_BIT
+    return sinal
 
 
 def decodificar_bipolar(sinal):
     """|média do bit| maior que TENSAO/2 -> 1; senão -> 0."""
-    raise NotImplementedError("Implementar: decodificar_bipolar")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_BIT):
+        bits.append(1 if abs(media(janela)) > TENSAO / 2 else 0)
+    return bits
 
 
 # ---------------------------------------------------------------------
@@ -156,32 +204,64 @@ def decodificar_bipolar(sinal):
 
 def modular_ask(bits):
     """ASK (liga-desliga): bit 1 -> portadora com TENSAO; bit 0 -> 0 V."""
-    raise NotImplementedError("Implementar: modular_ask")
+    sinal = []
+    for bit in bits:
+        amplitude = TENSAO if bit == 1 else 0.0
+        sinal += gerar_portadora(amplitude, CICLOS_PORTADORA, 0.0)
+    return sinal
 
 
 def demodular_ask(sinal):
     """Amplitude medida (correlação) maior que TENSAO/2 -> 1."""
-    raise NotImplementedError("Implementar: demodular_ask")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_SIMBOLO):
+        i, q = correlacionar(janela, CICLOS_PORTADORA)
+        amplitude = math.sqrt(i * i + q * q)
+        bits.append(1 if amplitude > TENSAO / 2 else 0)
+    return bits
 
 
 def modular_fsk(bits):
     """FSK: bit 0 -> CICLOS_FSK_BIT_0; bit 1 -> CICLOS_FSK_BIT_1."""
-    raise NotImplementedError("Implementar: modular_fsk")
+    sinal = []
+    for bit in bits:
+        ciclos = CICLOS_FSK_BIT_1 if bit == 1 else CICLOS_FSK_BIT_0
+        sinal += gerar_portadora(TENSAO, ciclos, 0.0)
+    return sinal
 
 
 def demodular_fsk(sinal):
     """Mede a energia nas duas frequências e escolhe a maior."""
-    raise NotImplementedError("Implementar: demodular_fsk")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_SIMBOLO):
+        i0, q0 = correlacionar(janela, CICLOS_FSK_BIT_0)
+        i1, q1 = correlacionar(janela, CICLOS_FSK_BIT_1)
+        energia_0 = i0 * i0 + q0 * q0
+        energia_1 = i1 * i1 + q1 * q1
+        bits.append(1 if energia_1 > energia_0 else 0)
+    return bits
 
 
 def modular_8psk(bits):
     """8PSK: cada 3 bits escolhem uma das 8 fases (índice * 45°)."""
-    raise NotImplementedError("Implementar: modular_8psk")
+    bits = completar_bits(bits, 3)
+    sinal = []
+    for inicio in range(0, len(bits), 3):
+        indice = TABELA_8PSK.index(bits[inicio:inicio + 3])
+        fase = indice * 2 * math.pi / 8
+        sinal += gerar_portadora(TENSAO, CICLOS_PORTADORA, fase)
+    return sinal
 
 
 def demodular_8psk(sinal):
     """Mede a fase de cada símbolo e escolhe a fase mais próxima."""
-    raise NotImplementedError("Implementar: demodular_8psk")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_SIMBOLO):
+        i, q = correlacionar(janela, CICLOS_PORTADORA)
+        fase = math.atan2(q, i)
+        indice = round(fase / (2 * math.pi / 8)) % 8
+        bits += TABELA_8PSK[indice]
+    return bits
 
 
 def modular_32qam(bits):
@@ -190,12 +270,33 @@ def modular_32qam(bits):
     Símbolo = (TENSAO/5) * (I*cos(wt) - Q*sin(wt)), escrito como uma
     portadora com amplitude e fase do ponto.
     """
-    raise NotImplementedError("Implementar: modular_32qam")
+    bits = completar_bits(bits, 5)
+    sinal = []
+    for inicio in range(0, len(bits), 5):
+        indice = int("".join(str(b) for b in bits[inicio:inicio + 5]), 2)
+        i, q = CONSTELACAO_32QAM[indice]
+        amplitude = (TENSAO / 5) * math.sqrt(i * i + q * q)
+        fase = math.atan2(q, i)
+        sinal += gerar_portadora(amplitude, CICLOS_PORTADORA, fase)
+    return sinal
 
 
 def demodular_32qam(sinal):
     """Mede (I, Q) de cada símbolo e escolhe o ponto mais próximo."""
-    raise NotImplementedError("Implementar: demodular_32qam")
+    bits = []
+    for janela in dividir_em_janelas(sinal, AMOSTRAS_POR_SIMBOLO):
+        i, q = correlacionar(janela, CICLOS_PORTADORA)
+        i = i * 5 / TENSAO
+        q = q * 5 / TENSAO
+        melhor_indice = 0
+        menor_distancia = None
+        for indice, (pi, pq) in enumerate(CONSTELACAO_32QAM):
+            distancia = (i - pi) ** 2 + (q - pq) ** 2
+            if menor_distancia is None or distancia < menor_distancia:
+                menor_distancia = distancia
+                melhor_indice = indice
+        bits += [int(b) for b in format(melhor_indice, "05b")]
+    return bits
 
 
 # ---------------------------------------------------------------------
@@ -208,7 +309,10 @@ def meio_comunicacao(sinal, media_ruido, desvio_ruido):
     n(media_ruido, desvio_ruido). Com desvio 0 e média 0 o sinal
     passa sem alteração.
     """
-    raise NotImplementedError("Implementar: meio_comunicacao")
+    recebido = []
+    for amostra in sinal:
+        recebido.append(amostra + random.gauss(media_ruido, desvio_ruido))
+    return recebido
 
 
 # ---------------------------------------------------------------------
