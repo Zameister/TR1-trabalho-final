@@ -1,0 +1,291 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazilian]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,left=2.45cm,right=2.45cm,top=2.5cm,bottom=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{indentfirst}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\pdfglyphtounicode{Omega}{03A9}
+\usetikzlibrary{arrows.meta,positioning}
+
+\definecolor{azul}{HTML}{17324F}
+\definecolor{azulclaro}{HTML}{EAF1F7}
+\definecolor{cinza}{HTML}{52606D}
+\definecolor{verde}{HTML}{EAF4EF}
+\hypersetup{colorlinks=true,linkcolor=azul,urlcolor=azul,pdftitle={Simulador TR1 — Camadas Física e de Enlace},pdfauthor={Luidgi Varela Carneiro, Arthur Souza Chagas e Isaac Junior Araujo Gomes}}
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0.3em}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.17}
+\setlist[itemize]{leftmargin=1.5em,itemsep=0.15em,topsep=0.2em}
+\setlist[enumerate]{leftmargin=1.7em,itemsep=0.15em,topsep=0.2em}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{cinza} Teleinformática e Redes 1}
+\fancyhead[R]{\small\color{cinza} Simulador TR1}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.35pt}
+\setlength{\headheight}{14pt}
+
+\begin{document}
+\pagenumbering{gobble}
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+\vspace*{2.3cm}
+{\large\bfseries UNIVERSIDADE DE BRASÍLIA\par}
+\vspace{0.45cm}
+{\large Departamento de Ciência da Computação\par}
+\vspace{0.45cm}
+{\large Teleinformática e Redes 1\par}
+\vspace{2.2cm}
+{\color{azul}\rule{\textwidth}{1.3pt}\par}
+\vspace{0.5cm}
+{\Huge\bfseries\color{azul} Simulador TR1\par}
+\vspace{0.25cm}
+{\LARGE\color{azul} Camadas Física e de Enlace\par}
+\vspace{0.55cm}
+{\color{azul}\rule{\textwidth}{1.3pt}\par}
+\vspace{0.85cm}
+{\large Relatório final do trabalho de Teleinformática e Redes 1\par}
+\vfill
+\begin{minipage}{0.8\textwidth}
+\centering
+{\large\bfseries Integrantes\par}
+\vspace{0.45cm}
+Luidgi Varela Carneiro --- matrícula 231011669\par
+Arthur Souza Chagas --- matrícula 221037385\par
+Isaac Junior Araujo Gomes --- matrícula 231025270\par
+\end{minipage}
+\vfill
+{\large Brasília, 11 de novembro de 2026\par}
+\end{center}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}
+
+\section{Introdução}
+
+Este trabalho implementa, em Python, um simulador de comunicação entre um transmissor e um receptor. O usuário escreve uma mensagem em um chat; a mensagem é convertida em bits, organizada em quadros, representada por amostras de um sinal elétrico e transmitida por um meio que pode acrescentar ruído gaussiano. No destino, o processo inverso tenta recuperar os bits e o texto. O objetivo é tornar observável a contribuição das camadas de aplicação, enlace e física descritas no enunciado da disciplina.
+
+O problema central é que um fluxo de bits não traz, por si só, os limites de cada mensagem ou quadro. Além disso, o sinal físico pode sofrer alterações no canal. A camada de enlace fornece enquadramento e redundância para detecção ou correção de erros; a camada física converte bits em níveis ou ondas elétricas; a aplicação transforma texto em bytes e reconstrói a mensagem recebida. O ruído permite observar quando a recuperação é exata, quando um quadro é descartado e quando uma técnica de correção consegue recuperar um erro simples.
+
+O simulador oferece quatro formas de enquadramento, quatro controles de erro, três codificações de banda-base e quatro modulações por portadora, além do envio direto em banda-base. As escolhas e os parâmetros do ruído são expostos por uma interface GTK 3. O projeto usa listas de inteiros \(0\) e \(1\) para bits, com o bit mais significativo de cada byte primeiro; os sinais são listas de amostras em volts. Estas convenções são compartilhadas pelas camadas.
+
+\section{Arquitetura e fluxo da mensagem}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=Latex, node distance=0.30cm, every node/.style={font=\small}]
+\tikzset{bloco/.style={draw=azul,fill=azulclaro,rounded corners=3pt,align=center,minimum width=2.55cm,minimum height=1.12cm}}
+\node[bloco] (atx) {Aplicação TX\\texto \(\to\) bits};
+\node[bloco,right=of atx] (etx) {Enlace TX\\quadros e EDC};
+\node[bloco,right=of etx] (ftx) {Física TX\\bits \(\to\) sinal};
+\node[bloco,right=of ftx,fill=verde] (meio) {Meio\\sinal + ruído};
+\node[bloco,below=1.25cm of meio] (frx) {Física RX\\sinal \(\to\) bits};
+\node[bloco,left=of frx] (erx) {Enlace RX\\quadros e EDC};
+\node[bloco,left=of erx] (arx) {Aplicação RX\\bits \(\to\) texto};
+\draw[->,thick] (atx)--(etx);
+\draw[->,thick] (etx)--(ftx);
+\draw[->,thick] (ftx)--(meio);
+\draw[->,thick] (meio)--(frx);
+\draw[->,thick] (frx)--(erx);
+\draw[->,thick] (erx)--(arx);
+\end{tikzpicture}
+\caption{Fluxo implementado de uma mensagem entre transmissor e receptor. EDC designa a redundância para detecção ou correção de erros.}
+\label{fig:arquitetura}
+\end{figure}
+
+Em \texttt{Simulador.py}, \texttt{simular(texto, config)} inicia duas threads. A thread transmissora passa pelos módulos de aplicação, enlace e física, chama o meio de comunicação e coloca o sinal em uma fila. A thread receptora retira esse sinal da fila e executa as etapas inversas. O dicionário de resultados registra texto, bits, quadros, sinais e estados para que a interface mostre o percurso. Se ocorrer uma exceção em alguma etapa, o simulador registra uma descrição em \texttt{erro}; a thread transmissora coloca um valor na fila mesmo quando falha, evitando que a receptora fique esperando indefinidamente.
+
+No transmissor, o controle de erro é calculado \emph{em cada quadro} antes do enquadramento. Assim, no receptor, primeiro se recuperam os limites dos quadros e depois se verifica a integridade de seu conteúdo. O sinal de banda-base é sempre calculado para exibição. Quando uma portadora é selecionada, o sinal enviado pelo meio é o modulado diretamente a partir dos bits; caso contrário, o próprio sinal de banda-base é enviado.
+
+\section{Aplicação e interface gráfica}
+
+\subsection{Conversão de texto e percurso do chat}
+
+\texttt{CamadaAplicacao.py} codifica a string em UTF-8. Cada byte é expandido em oito bits, da posição mais significativa para a menos significativa. Por exemplo, a letra \texttt{A} corresponde ao byte decimal 65 e aos bits \texttt{01000001}. No receptor, os bits aceitos pelo enlace são reunidos de oito em oito e convertidos de volta em texto UTF-8; até sete bits incompletos no final são ignorados. Se uma sequência de bytes for inválida por causa de corrupção, a decodificação usa o caractere de substituição em vez de lançar exceção.
+
+A interface contém um campo de entrada e um botão \emph{Enviar}; a tecla Enter aciona a mesma rotina. Ao enviar, a GUI lê a mensagem e as opções, chama \texttt{Simulador.simular} e atualiza os campos de transmissor e receptor. O receptor tem histórico de mensagens. O chat simula uma transmissão de cada vez entre os dois lados; o código não estabelece uma conexão de rede externa.
+
+\subsection{Controles e resultados mostrados}
+
+\texttt{InterfaceGUI.py} usa GTK 3 e incorpora gráficos do Matplotlib. No painel superior há tamanho máximo de dados por quadro (1 a 64 bytes), indicação calculada do tamanho do EDC, tipo de enquadramento, controle de erro, codificação de banda-base, portadora e média e desvio padrão do ruído. Os valores são reunidos em um dicionário cujas chaves coincidem com as lidas pelo simulador.
+
+Os painéis TX e RX ficam lado a lado. O TX mostra bits da aplicação, quadros com EDC, bits enquadrados e gráficos de banda-base e portadora. O RX mostra histórico de texto, bits entregues à aplicação, quantidade e situação dos quadros, bits recuperados pela física e gráfico do sinal recebido. A GUI usa os estados \texttt{ok}, \texttt{corrigido} e \texttt{erro\_detectado}; quando o desenquadramento não recupera um quadro, a diferença entre as contagens TX e RX sinaliza a perda. Cada gráfico exibe as primeiras 800 amostras do sinal disponível, para limitar a extensão visual.
+
+O encadeamento entre botão, configuração e simulador foi conferido no código. A janela ainda \textbf{não foi validada visualmente em Linux}: o ambiente usado para os testes de linha de comando é Windows e não possui o módulo \texttt{gi}. A Figura~1 do enunciado apresenta mais pontos intermediários do RX do que a GUI atual mostra separadamente, sobretudo quadros logo após o desenquadramento e amostradores distintos para as alternativas físicas. Essa diferença de apresentação deve ser conferida na revisão final da interface.
+
+\section{Camada de enlace: quadros e enquadramento}
+
+\texttt{CamadaEnlace.py} divide a sequência de bits da aplicação em quadros de até \(T\) bytes, onde \(1\leq T\leq64\). O último quadro pode conter menos dados. Cada quadro recebe um dos controles de erro e só então é incorporado a um fluxo contínuo. O receptor tenta recuperar os quadros e entrega à aplicação apenas os dados aceitos ou corrigidos. Os quatro enquadramentos são descritos a seguir; os exemplos foram conferidos com as funções da versão integrada.
+
+\subsection{Contagem de caracteres}
+
+Um cabeçalho de um byte indica quantos \emph{bytes posteriores} pertencem ao quadro, sem contar o próprio cabeçalho. Assim, \texttt{01 02 03} torna-se \texttt{03 01 02 03}. O receptor lê o cabeçalho e avança exatamente essa quantidade de bytes. Cabeçalho zero ou comprimento que ultrapassa o fluxo disponível interrompem a leitura sem exceção. Se o cabeçalho for corrompido, o receptor pode perder o alinhamento dos quadros seguintes, pois não há um marcador independente para restabelecê-lo. Esta interpretação da contagem foi adotada a partir do exemplo da aula 08 e substitui a contagem que incluía o cabeçalho em uma etapa inicial do desenvolvimento.
+
+\subsection{Entrelaçamento com paridade por coluna}
+
+Nesta implementação, cada byte forma uma linha de uma matriz de oito colunas. As linhas de dados permanecem na ordem original e uma última linha armazena a paridade par de cada coluna. O cabeçalho de contagem inclui esse byte de paridade. Para \texttt{A5 3C}, a paridade por coluna é \texttt{A5 XOR 3C = 99}; o fluxo fica \texttt{03 A5 3C 99}. O receptor separa o último byte, recalcula as oito paridades e descarta o quadro se houver diferença. Uma rajada curta pode atingir colunas distintas e ser percebida por essas verificações. A estratégia segue os exemplos da aula 09 e substituiu a transposição de bits considerada inicialmente pelo grupo; não garante detectar toda combinação possível de alterações.
+
+\subsection{Flags e inserção de bytes}
+
+Cada quadro começa e termina com a flag \texttt{7E}. Para impedir que dados iguais à flag sejam interpretados como delimitadores, o transmissor insere \texttt{7D} (ESC) antes de cada byte de dados \texttt{7E} \emph{ou} \texttt{7D}. Por exemplo, \texttt{41 7E 7D} vira \texttt{7E 41 7D 7E 7D 7D 7E}. O receptor procura flags por byte, elimina os ESC inseridos e entrega os bytes originais. O próprio ESC também precisa ser protegido para não alterar a interpretação do byte seguinte.
+
+\subsection{Flags e inserção de bits}
+
+A flag é \texttt{01111110}. Nos dados, após cinco bits \texttt{1} consecutivos, o transmissor insere um \texttt{0}. Assim, \texttt{11111111} vira \texttt{111110111} entre as flags. O zero adicional impede que os dados contenham a sequência delimitadora. O receptor busca as flags bit a bit e remove os zeros inseridos; a ausência do zero obrigatório faz o quadro malformado ser descartado.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[every node/.style={font=\small},>=Latex]
+\tikzset{campo/.style={draw=azul,align=center,minimum height=0.88cm,fill=azulclaro}}
+\node[campo,minimum width=2.8cm] (cab) {Contagem: \texttt{03}};
+\node[campo,minimum width=5.2cm,right=0cm of cab] (dados) {Dados: \texttt{01 02 03}};
+\node[below=0.35cm of cab,anchor=north west,font=\small\color{cinza}] {O cabeçalho informa três bytes de dados.};
+\end{tikzpicture}
+\caption{Exemplo de quadro por contagem de caracteres. O EDC, quando escolhido, integra os bytes contados.}
+\label{fig:quadro}
+\end{figure}
+
+\section{Camada de enlace: detecção e correção}
+
+\subsection{Paridade par e checksum}
+
+Na paridade par, o transmissor soma os bits \texttt{1} de cada quadro e acrescenta um bit que torna a soma total par. Para preservar o alinhamento em bytes, esse bit ocupa o último lugar de um byte com sete zeros iniciais. Por exemplo, os dados \texttt{B3} têm cinco bits \texttt{1}; o quadro com EDC é \texttt{B3 01}. O receptor confere a paridade de todos os bits recebidos. Um número par de inversões pode escapar dessa verificação. A interface indica um bit informativo de EDC, embora oito bits sejam enviados fisicamente.
+
+O checksum usa segmentos de oito bits e soma em complemento de um: o carry que ultrapassa oito bits volta à soma. O transmissor inverte o resultado e anexa um byte. No exemplo \texttt{A9 + 39 = E2}, o complemento é \texttt{1D}. O receptor soma \texttt{A9 + 39 + 1D}, obtém \texttt{FF} e aceita os dados quando o complemento final é zero. O checksum detecta muitos erros, mas combinações de alterações podem preservar a soma e não ser detectadas. A escolha de oito bits segue o exemplo da aula 09; uma proposta anterior do grupo usava 16 bits e foi revista.
+
+\subsection{CRC-32}
+
+O CRC implementado usa o polinômio gerador de grau 32 do padrão IEEE 802 citado no enunciado, \(G(x)=\texttt{0x104C11DB7}\). Para calcular a redundância, o transmissor acrescenta 32 zeros temporários aos dados e executa divisão binária por XOR, bit a bit, com o gerador de 33 bits. O resto de 32 bits é anexado ao quadro. Para o exemplo mínimo de um único bit \texttt{1}, o resto é \texttt{04C11DB7}. O receptor divide o quadro completo pelo mesmo gerador e aceita apenas resto zero.
+
+O cálculo é manual em listas de bits, sem \texttt{zlib} ou biblioteca de CRC. A rotina segue a divisão apresentada em sala: não aplica valor inicial nem inversão final. Portanto, o valor numérico não deve ser comparado diretamente a implementações de CRC-32 que usam outras convenções de inicialização, reflexão e finalização. O CRC detecta, entre outros padrões, rajadas de erro de até 32 bits, mas não corrige dados alterados.
+
+\subsection{Hamming(12,8)}
+
+O código de Hamming coloca oito bits de dados nas posições \(3,5,6,7,9,10,11,12\) de um bloco de 12 bits; as posições \(1,2,4,8\) recebem paridades pares. Cada paridade cobre as posições cujo índice binário contém o bit correspondente. Para os dados \texttt{11010010}, o bloco calculado é \texttt{011010110010}. Se o bit da posição 5 for invertido, as verificações de paridade 1 e 4 falham: a síndrome \(1+4=5\) indica o bit a corrigir. O receptor então recupera os oito bits originais e informa \texttt{corrigido}.
+
+Cada byte de dados é codificado separadamente. Quando necessário, acrescentam-se quatro zeros para que o quadro codificado continue múltiplo de oito bits; o receptor verifica esse preenchimento. Hamming(12,8) corrige um erro por bloco de 12 bits. Sem uma paridade global adicional, dois ou mais erros no mesmo bloco não são garantidamente detectados ou corrigidos.
+
+\section{Camada física: codificação e modulação}
+
+\texttt{CamadaFisica.py} converte o fluxo de bits em uma lista de amostras numéricas. Na banda-base, cada bit ocupa \(20\) amostras. Os três métodos implementados e seus critérios de decisão são resumidos na Tabela~\ref{tab:base}.
+
+\begin{table}[htbp]
+\centering
+\caption{Codificações de banda-base implementadas, com \(V=1\) como escala de tensão.}
+\label{tab:base}
+\small
+\begin{tabular}{p{2.45cm}p{5.4cm}p{6.7cm}}
+\toprule
+Esquema & Representação de cada bit & Decisão do receptor \\
+\midrule
+NRZ-Polar & \(1\to +V\), \(0\to -V\), nível constante nas 20 amostras & Média da janela positiva \(\to1\); caso contrário, \(0\). \\
+Manchester & \(1\to(+V,-V)\); \(0\to(-V,+V)\), dez amostras por metade & Compara as médias das duas metades; primeira maior \(\to1\). \\
+Bipolar (AMI) & \(0\to0\); cada \(1\) alterna entre \(+V\) e \(-V\), iniciando em \(+V\) & Módulo da média da janela maior que \(V/2\) \(\to1\). \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Com os bits \texttt{1011}, por exemplo, os níveis NRZ-Polar são \((+1,-1,+1,+1)\) V e os níveis Bipolar são \((+1,0,-1,+1)\) V. Manchester usa uma transição no meio de cada bit. No receptor, as amostras são divididas em janelas do tamanho esperado e sobras incompletas são ignoradas.
+
+Na modulação por portadora, cada símbolo ocupa \(40\) amostras. O código gera cossenos com número inteiro de ciclos por símbolo e recupera parâmetros por correlação com cosseno e seno. Para uma onda \(A\cos(2\pi fn/N+\phi)\), as projeções \(I\) e \(Q\) permitem estimar amplitude, frequência ou fase. Os moduladores recebem diretamente os bits enquadrados; o gráfico de banda-base continua disponível, mas não é a entrada numérica da portadora.
+
+\begin{table}[htbp]
+\centering
+\caption{Modulações por portadora e decisões implementadas.}
+\label{tab:portadora}
+\small
+\begin{tabular}{p{2.1cm}p{6.2cm}p{6.25cm}}
+\toprule
+Esquema & Transmissor & Receptor \\
+\midrule
+ASK & Bit \(1\): cosseno com amplitude \(V\); bit \(0\): amplitude zero. Dois ciclos por símbolo. & Mede \(\sqrt{I^2+Q^2}\) e compara com \(V/2\). \\
+FSK & Bit \(0\): dois ciclos; bit \(1\): quatro ciclos por símbolo, ambos com amplitude \(V\). & Compara as energias \(I^2+Q^2\) medidas nas duas frequências. \\
+8PSK & Três bits selecionam uma de oito fases, de \(0^\circ\) a \(315^\circ\), em passos de \(45^\circ\), com tabela Gray. & Usa \(\operatorname{atan2}(Q,I)\) e escolhe a fase discreta mais próxima. \\
+32-QAM & Cinco bits selecionam um dos 32 pontos da constelação em cruz \(6\times6\), sem os quatro cantos. & Escala \((I,Q)\) e escolhe o ponto de menor distância quadrática. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Na 8PSK e na 32-QAM, a sequência de bits é completada com até quatro zeros para formar símbolos inteiros. Os zeros extras retornam da demodulação e ficam após o último quadro; o desenquadramento não os entrega à aplicação. A constante \texttt{TENSAO=1.0} serve como escala: na 32-QAM a amplitude instantânea de alguns pontos pode ultrapassar 1 V, pois depende da distância do ponto \((I,Q)\) à origem.
+
+\section{Meio de comunicação e ruído}
+
+O meio está implementado em \texttt{CamadaFisica.py}, na função \texttt{meio\_comunicacao}. Cada amostra transmitida, expressa em volts, recebe um valor gerado por \texttt{random.gauss}. O modelo é
+\begin{equation}
+s_{\mathrm{RX}}[n]=s_{\mathrm{TX}}[n]+\eta[n],\qquad
+\eta[n]\sim\mathcal{N}(\mu,\sigma^2),
+\end{equation}
+em que \(\mu\) é a média configurada e \(\sigma\) o desvio padrão configurado. Com ambos iguais a zero, o sinal atravessa o meio sem alteração. Uma média não nula desloca as amostras; o aumento do desvio padrão espalha seus valores e tende a elevar a chance de decisões erradas na decodificação. O efeito sobre o texto depende também da modulação, do enquadramento e do controle de erro escolhidos.
+
+O receptor pode recuperar menos quadros se o ruído destruir cabeçalhos, flags ou bits de dados. A verificação de erro descarta quadros detectados como corrompidos, enquanto Hamming pode corrigir erros simples dentro de cada bloco. Nenhum desses mecanismos garante recuperação perfeita em ruído arbitrariamente forte. A interface permite ajustar \(\mu\) entre \(-2\) e \(2\) V e \(\sigma\) entre \(0\) e \(2\) V.
+
+\clearpage
+\section{Testes e resultados da versão integrada}
+
+Em 11 de novembro de 2026, a suíte de testes presente no repositório, \texttt{testes.py}, foi executada na branch \texttt{integracao-final} com o comando \texttt{python -B testes.py}, usando Python 3.13.7 em Windows. O resumo observado foi \textbf{47 OK, 0 FALHOU e 0 PENDENTE}. Esses resultados se referem ao arquivo do projeto; não representam uma execução separada de testes eventualmente fornecidos pelo professor. Os testes se distribuem em três de aplicação, 32 de enlace, dez de física e meio e dois de integração. O teste integrado sem ruído percorre as \(4\times4\times3\times5=240\) combinações de enquadramento, controle de erro, banda-base e escolha de portadora (incluindo nenhuma), com tamanhos de quadro entre 1 e 16 bytes. O teste de ruído forte exige ausência de erro de execução; ele não exige que o texto chegue intacto.
+
+Além da suíte, foram realizadas quatro transmissões completas diretamente pela função \texttt{simular}, todas com \(\mu=0\) V e \(\sigma=0\) V. Em todos os casos, não houve erro de execução, os quadros recebidos tiveram estado \texttt{ok} e o texto RX coincidiu exatamente com o texto TX.
+
+\begin{table}[htbp]
+\centering
+\caption{Simulações completas sem ruído verificadas na versão integrada. Todas usaram limite de 8 bytes de dados por quadro, média \(\mu=0\) V e desvio padrão \(\sigma=0\) V.}
+\label{tab:simulacoes}
+\begin{minipage}{\textwidth}
+\centering
+\small
+\renewcommand{\arraystretch}{1.38}
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{L{2.35cm}L{7cm}L{1.4cm}L{3.5cm}}
+\toprule
+Mensagem & Configuração & Quadros TX/RX & Resultado RX \\
+\midrule
+\texttt{A} & Contagem; CRC-32; NRZ-Polar; sem portadora & 1/1 & \texttt{A}; 1 estado \texttt{ok} \\
+\texttt{Olá, mundo!} & Entrelaçamento; Hamming; Manchester; 8PSK & 2/2 & Texto idêntico; 2 estados \texttt{ok} \\
+Mensagem longa\textsuperscript{a} & Bit Stuffing; checksum;\newline Bipolar; FSK & 10/10 & Texto idêntico; 10 estados \texttt{ok} \\
+Caracteres especiais\textsuperscript{b} & Byte Stuffing; paridade;\newline NRZ-Polar; 32-QAM & 3/3 & Texto idêntico; 3 estados \texttt{ok} \\
+\bottomrule
+\end{tabular}
+\par\vspace{0.3em}
+\begin{minipage}{\textwidth}
+\small\raggedright
+\setlength{\parindent}{0pt}\setlength{\parskip}{0.25em}
+\textsuperscript{a}\enspace Mensagem completa enviada no teste: \texttt{Mensagem longa para atravessar varios quadros de oito bytes no simulador.} A grafia \texttt{varios}, sem acento, pertence à entrada efetivamente verificada (73 bytes em UTF-8); em texto corrente, a palavra correta é \emph{vários}.\par
+\textsuperscript{b}\enspace Mensagem completa: \texttt{Especial: \textasciitilde\} ç }\(\Omega\) (ômega grego, U+03A9), seguida de um espaço e do emoji U+1F642 (rosto levemente sorridente). Os caracteres \texttt{\textasciitilde}, \texttt{\}}, \texttt{ç}, \(\Omega\) e o emoji foram comparados com os mesmos pontos de código da entrada.\par
+\end{minipage}
+\end{minipage}
+\end{table}
+
+Os resultados acima não são uma validação visual da interface. A execução de \texttt{Simulador.py} neste ambiente para no carregamento de \texttt{gi}, dependência da GUI GTK indisponível no Windows usado nos testes. A abertura da janela, o desenho efetivo dos gráficos e a interação com todos os controles devem ser conferidos em Linux antes da entrega.
+
+\section{Contribuições, decisões e limitações}
+
+O \texttt{README.md} atribui a \textbf{Luidgi Varela Carneiro} (matrícula 231011669) a camada de enlace, a \textbf{Arthur Souza Chagas} (matrícula 221037385) a camada física e o meio com ruído, e a \textbf{Isaac Junior Araujo Gomes} (matrícula 231025270) a camada de aplicação e a interface. \texttt{Simulador.py}, \texttt{testes.py} e \texttt{README.md} são descritos como arquivos de responsabilidade compartilhada; a documentação disponível não detalha a divisão individual dessas tarefas.
+
+As decisões de projeto registradas incluem a aplicação do controle de erro antes do enquadramento, o cabeçalho de contagem que exclui a si próprio, o checksum de oito bits dos exemplos de aula, a paridade por coluna no entrelaçamento e o uso de bits diretamente nos moduladores de portadora. A seção individual de enlace registra três ajustes feitos durante o desenvolvimento: corrigir a contagem para corresponder aos slides, substituir a transposição inicialmente considerada pela paridade por coluna e mudar o checksum de uma proposta de 16 para oito bits. Não há registro suficiente para atribuir dificuldades pessoais aos integrantes.
+
+As principais limitações técnicas são distintas de defeitos de implementação: paridade pode deixar passar uma quantidade par de inversões; checksum não detecta toda combinação de erros; Hamming(12,8) não garante correção de múltiplos erros no mesmo bloco; a contagem pode perder sincronismo se seu cabeçalho mudar; ruído forte pode impedir a recuperação do texto. A GUI mostra apenas as primeiras 800 amostras de cada gráfico e ainda depende de validação visual no Linux. Os dados de ruído apresentados na seção individual de física não foram reproduzidos nesta execução e, por isso, não são tratados aqui como resultados finais verificados.
+
+\section{Conclusão}
+
+A versão integrada realiza o percurso completo de texto a sinal elétrico e de sinal recebido a texto, com enquadramento, detecção ou correção de erros e opções de banda-base e portadora. A suíte de testes do repositório passou com 47 testes OK, sem falhas ou pendências, e quatro mensagens de características diferentes foram recuperadas integralmente na ausência de ruído. Esses resultados demonstram que as convenções entre as camadas e a rotina de integração funcionaram nos cenários executados.
+
+O projeto também evidencia a diferença entre detectar, corrigir e tolerar erros: os protocolos de enlace oferecem garantias distintas, e a recuperação depende da qualidade do sinal físico. O ruído gaussiano ajustável permite observar essa relação sem confundir uma alteração esperada do sinal com uma falha de execução. A interface GTK foi implementada e ligada ao simulador no código, mas sua apresentação e sua operação visual ainda precisam ser confirmadas em Linux. Portanto, a validação final do produto e a preparação do pacote para o Moodle permanecem etapas posteriores à produção deste relatório.
+
+\end{document}
