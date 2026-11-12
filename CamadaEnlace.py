@@ -415,7 +415,8 @@ def adicionar_checksum(bits):
 
 def verificar_checksum(bits):
     """
-    Recalcula o checksum dos dados e compara com o recebido.
+    Soma os dados e o checksum recebido em complemento de 1.
+    Aceita quando o complemento da soma total é zero.
     Retorna (dados, "ok") ou (None, "erro_detectado").
     """
     if len(bits) < 16 or len(bits) % 8 != 0:
@@ -465,10 +466,11 @@ def adicionar_crc32(bits):
 
 def verificar_crc32(bits):
     """
-    Recalcula o CRC dos dados e compara com o recebido.
+    Divide o quadro completo (dados e CRC recebido) pelo gerador.
+    Aceita quando o resto da divisão é zero.
     Retorna (dados, "ok") ou (None, "erro_detectado").
     """
-    if len(bits) < 32 or len(bits) % 8 != 0:
+    if len(bits) <= 32 or len(bits) % 8 != 0:
         return None, "erro_detectado"
 
     if resto_divisao_crc(bits) != [0] * 32:

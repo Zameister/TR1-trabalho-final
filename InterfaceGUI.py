@@ -30,8 +30,8 @@ def formatar_bits(bits):
         return ""
     blocos = []
     for i in range(0, len(bits), 8):
-         pedaco = bits[i:i + 8]
-         blocos.append("".join(str(b) for b in pedaco))
+        pedaco = bits[i:i + 8]
+        blocos.append("".join(str(b) for b in pedaco))
     return " ".join(blocos)
 
 
@@ -58,6 +58,7 @@ class JanelaSimulador(Gtk.Window):
         self.opcoes = opcoes
         self.tamanho_edc = tamanho_edc
         self.combos = {}
+        self.tem_resultado_anterior = False
 
         caixa_principal = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.add(caixa_principal)
@@ -364,11 +365,18 @@ class JanelaSimulador(Gtk.Window):
     def ao_clicar_enviar(self, _widget):
         """Executa a simulação e atualiza todos os campos e gráficos da janela."""
         texto = self.campo_mensagem.get_text()
+        if not texto.strip():
+            self.rotulo_status.set_text("Digite uma mensagem antes de enviar.")
+            return
+
         config = self.ler_configuracao()
         resultado = self.simular(texto, config)
 
         if "erro" in resultado:
-            self.rotulo_status.set_text(f"Erro na simulação: {resultado['erro']}")
+            aviso = f"Erro na simulação: {resultado['erro']}"
+            if self.tem_resultado_anterior:
+                aviso += " Os campos e gráficos mostram a transmissão anterior."
+            self.rotulo_status.set_text(aviso)
             return
 
         # Preenche os campos do Transmissor (TX)
@@ -403,19 +411,29 @@ class JanelaSimulador(Gtk.Window):
         self.buf_rx_bits_ap.set_text(formatar_bits(resultado.get("rx_bits_aplicacao", [])))
 
         texto_rx = resultado.get("rx_texto", "")
-        self.adicionar_ao_historico(texto_rx)
+        bits_aceitos = resultado.get("rx_bits_aplicacao", [])
+        if bits_aceitos:
+            self.adicionar_ao_historico(texto_rx)
+        else:
+            self.adicionar_ao_historico("Nenhum quadro aceito")
 
+        titulo_rx = "RX — Sinal recebido (sem ruído)"
+        if config["ruido_media"] != 0 or config["ruido_desvio"] != 0:
+            titulo_rx = "RX — Sinal recebido (com ruído)"
         self.desenhar_grafico(
             self.ax_rx_sinal, self.canvas_rx_sinal,
             resultado.get("rx_sinal_recebido"),
-            "RX — Sinal recebido com ruído"
+            titulo_rx
         )
 
         # Atualiza a barra de status conforme o resultado da transmissão
-        if texto_rx == texto and len(situacoes_rx) == len(quadros_tx):
+        if not bits_aceitos:
+            self.rotulo_status.set_text("Nenhum quadro aceito; mensagem não recuperada.")
+        elif texto_rx == texto and len(situacoes_rx) == len(quadros_tx):
             self.rotulo_status.set_text("Mensagem recebida corretamente.")
         else:
             self.rotulo_status.set_text("Transmissão concluída com alterações ou perda de quadros.")
+        self.tem_resultado_anterior = True
 
 
 def iniciar_interface(simular, config_padrao, opcoes, tamanho_edc):

@@ -135,6 +135,17 @@ def teste_entrelacamento_rajada():
     assert enlace.desenquadrar_entrelacamento(fluxo) == []
 
 
+def teste_entrelacamento_antes_do_hamming():
+    dados = byte(0x41)
+    com_hamming = enlace.adicionar_hamming(dados)
+    alterado = com_hamming[:]
+    alterado[2] ^= 1
+    assert enlace.verificar_hamming(alterado) == (dados, "corrigido")
+    fluxo = enlace.enquadrar_entrelacamento([com_hamming])
+    fluxo[8 + 2] ^= 1  # mesmo erro, agora dentro do quadro entrelaçado
+    assert enlace.desenquadrar_entrelacamento(fluxo) == []
+
+
 def teste_insercao_bytes_exemplo():
     quadros = [byte(0x41) + byte(0x7E)]
     esperado = byte(0x7E) + byte(0x41) + byte(0x7D) + byte(0x7E) + byte(0x7E)
@@ -196,6 +207,12 @@ def teste_crc_exemplo():
     # dados com um único bit 1 seguido de 32 zeros: o resto é o próprio
     # polinômio sem o bit mais alto
     assert enlace.calcular_crc32([1]) == enlace.inteiro_para_bits(0x04C11DB7, 32)
+
+
+def teste_crc_sem_dados():
+    assert enlace.verificar_crc32([0] * 32) == (None, "erro_detectado")
+    dados = byte(0x41)
+    assert enlace.verificar_crc32(enlace.adicionar_crc32(dados)) == (dados, "ok")
 
 
 def teste_hamming_exemplo():
@@ -303,6 +320,163 @@ def teste_integracao_com_ruido_forte():
                 raise AssertionError(resultado["erro"])
 
 
+# ---------------------------------------------------------------------
+# Interface: exercita os callbacks sem abrir uma janela GTK
+# ---------------------------------------------------------------------
+
+def carregar_gui_para_teste():
+    """Carrega os callbacks com substitutos mínimos para as bibliotecas gráficas."""
+    import importlib.util
+    import sys
+    import types
+    from pathlib import Path
+
+    gi = types.ModuleType("gi")
+    gi.require_version = lambda *_args: None
+    repository = types.ModuleType("gi.repository")
+    repository.Gtk = types.SimpleNamespace(Window=object)
+    gi.repository = repository
+
+    matplotlib = types.ModuleType("matplotlib")
+    figure = types.ModuleType("matplotlib.figure")
+    figure.Figure = object
+    backends = types.ModuleType("matplotlib.backends")
+    backend_gtk = types.ModuleType("matplotlib.backends.backend_gtk3agg")
+    backend_gtk.FigureCanvasGTK3Agg = object
+    matplotlib.figure = figure
+    matplotlib.backends = backends
+    backends.backend_gtk3agg = backend_gtk
+
+    substitutos = {
+        "gi": gi, "gi.repository": repository,
+        "matplotlib": matplotlib, "matplotlib.figure": figure,
+        "matplotlib.backends": backends,
+        "matplotlib.backends.backend_gtk3agg": backend_gtk,
+    }
+    anteriores = {nome: sys.modules.get(nome) for nome in substitutos}
+    try:
+        sys.modules.update(substitutos)
+        caminho = Path(__file__).with_name("InterfaceGUI.py")
+        spec = importlib.util.spec_from_file_location("interface_gui_teste", caminho)
+        modulo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modulo)
+        return modulo
+    finally:
+        for nome, anterior in anteriores.items():
+            if anterior is None:
+                sys.modules.pop(nome, None)
+            else:
+                sys.modules[nome] = anterior
+
+
+class CampoTeste:
+    def __init__(self, texto=""):
+        self.texto = texto
+
+    def get_text(self):
+        return self.texto
+
+    def set_text(self, texto):
+        self.texto = texto
+
+    def get_end_iter(self):
+        return None
+
+    def get_char_count(self):
+        return len(self.texto)
+
+    def insert(self, _posicao, texto):
+        self.texto += texto
+
+
+def preparar_janela_teste(simular, config):
+    gui = carregar_gui_para_teste()
+    janela = gui.JanelaSimulador.__new__(gui.JanelaSimulador)
+    janela.campo_mensagem = CampoTeste()
+    janela.rotulo_status = CampoTeste()
+    janela.simular = simular
+    janela.ler_configuracao = lambda: config
+    janela.tem_resultado_anterior = False
+    janela.combos = {
+        "banda_base": types_simples_combo("NRZ-Polar"),
+        "portadora": types_simples_combo("Nenhuma"),
+    }
+    for nome in ["buf_tx_bits_ap", "buf_tx_quadros_edc", "buf_tx_enquadrados",
+                 "buf_rx_historico", "buf_rx_situacao", "buf_rx_bits_fis",
+                 "buf_rx_bits_ap", "rotulo_contagem_quadros"]:
+        setattr(janela, nome, CampoTeste())
+    for nome in ["ax_tx_bb", "canvas_tx_bb", "ax_tx_port", "canvas_tx_port",
+                 "ax_rx_sinal", "canvas_rx_sinal"]:
+        setattr(janela, nome, object())
+    titulos = []
+    janela.desenhar_grafico = lambda _eixo, _canvas, _amostras, titulo, texto_vazio=None: titulos.append(titulo)
+    return janela, titulos
+
+
+def types_simples_combo(texto):
+    class Combo:
+        def get_active_text(self):
+            return texto
+    return Combo()
+
+
+def teste_gui_mensagem_vazia():
+    chamadas = []
+    janela, _ = preparar_janela_teste(lambda texto, _config: chamadas.append(texto),
+                                     dict(Simulador.CONFIG_PADRAO))
+    janela.campo_mensagem.texto = "  "
+    janela.ao_clicar_enviar(None)
+    assert chamadas == []
+    assert "Digite uma mensagem" in janela.rotulo_status.texto
+    assert janela.buf_rx_historico.texto == ""
+
+
+def teste_gui_nenhum_quadro_aceito():
+    for situacoes in [[], ["erro_detectado"]]:
+        resultado = {"tx_quadros_com_edc": [[1] * 8],
+                     "rx_situacao_quadros": situacoes,
+                     "rx_bits_aplicacao": [], "rx_texto": ""}
+        janela, _ = preparar_janela_teste(lambda _texto, _config: resultado,
+                                         dict(Simulador.CONFIG_PADRAO))
+        janela.campo_mensagem.texto = "A"
+        janela.ao_clicar_enviar(None)
+        assert janela.buf_rx_historico.texto == "RX: Nenhum quadro aceito"
+        assert "Nenhum quadro aceito" in janela.rotulo_status.texto
+
+
+def teste_gui_erro_e_nova_transmissao():
+    config = dict(Simulador.CONFIG_PADRAO)
+    chamadas = []
+
+    def simular(texto, configuracao):
+        chamadas.append(texto)
+        if texto == "falha":
+            return {"erro": "falha de teste"}
+        return Simulador.simular(texto, configuracao)
+
+    janela, _ = preparar_janela_teste(simular, config)
+    for texto in ["A", "falha", "B"]:
+        janela.campo_mensagem.texto = texto
+        janela.ao_clicar_enviar(None)
+        if texto == "falha":
+            assert "transmissão anterior" in janela.rotulo_status.texto
+            assert janela.buf_rx_historico.texto == "RX: A"
+    assert chamadas == ["A", "falha", "B"]
+    assert janela.buf_rx_historico.texto == "RX: A\nRX: B"
+    assert janela.rotulo_status.texto == "Mensagem recebida corretamente."
+
+
+def teste_gui_titulo_grafico_rx():
+    config = dict(Simulador.CONFIG_PADRAO)
+    janela, titulos = preparar_janela_teste(Simulador.simular, config)
+    janela.campo_mensagem.texto = "A"
+    janela.ao_clicar_enviar(None)
+    assert titulos[-1] == "RX — Sinal recebido (sem ruído)"
+    config["ruido_desvio"] = 0.5
+    janela.ao_clicar_enviar(None)
+    assert titulos[-1] == "RX — Sinal recebido (com ruído)"
+
+
 def main():
     random.seed(2026)
     print("== Camada de aplicação ==")
@@ -314,6 +488,7 @@ def main():
     rodar("exemplo contagem", teste_contagem_exemplo)
     rodar("exemplo entrelaçamento (slide)", teste_entrelacamento_exemplo)
     rodar("entrelaçamento detecta rajada", teste_entrelacamento_rajada)
+    rodar("entrelaçamento descarta antes do Hamming", teste_entrelacamento_antes_do_hamming)
     rodar("exemplo inserção de bytes", teste_insercao_bytes_exemplo)
     rodar("exemplo inserção de bits", teste_insercao_bits_exemplo)
     for tipo in ENQUADRAMENTOS:
@@ -324,6 +499,7 @@ def main():
     print("\n== Camada de enlace: controle de erro ==")
     rodar("exemplo checksum", teste_checksum_exemplo)
     rodar("exemplo CRC-32", teste_crc_exemplo)
+    rodar("CRC-32 sem dados", teste_crc_sem_dados)
     rodar("exemplo Hamming", teste_hamming_exemplo)
     for tipo in CONTROLES_ERRO:
         rodar("ida e volta " + tipo, teste_controle_ida_e_volta(tipo))
@@ -342,6 +518,12 @@ def main():
     print("\n== Integração ==")
     rodar("todas as combinações sem ruído", teste_integracao_completa)
     rodar("ruído forte não trava", teste_integracao_com_ruido_forte)
+
+    print("\n== Interface (callbacks sem GTK) ==")
+    rodar("mensagem vazia", teste_gui_mensagem_vazia)
+    rodar("nenhum quadro aceito", teste_gui_nenhum_quadro_aceito)
+    rodar("erro e nova transmissão", teste_gui_erro_e_nova_transmissao)
+    rodar("título do gráfico RX", teste_gui_titulo_grafico_rx)
 
     print("\nResumo: {OK} ok, {FALHOU} falharam, {PENDENTE} pendentes".format(**resumo))
 
