@@ -1,7 +1,13 @@
 # Simulador TR1 — Camadas Física e de Enlace
 
 Trabalho final de Teleinformática e Redes 1 (UnB).
-Grupo: Arthur Souza Chagas, Luidgi e Isaac.
+Grupo:
+
+| Integrante | Matrícula | Responsabilidade principal |
+|---|---|---|
+| Luidgi Varela Carneiro | 231011669 | Camada de Enlace; preparação e integração da versão conjunta |
+| Arthur Souza Chagas | 221037385 | Camada Física e meio de comunicação com ruído |
+| Isaac Junior Araujo Gomes | 231025270 | Camada de Aplicação e interface GTK |
 
 Simulador de uma comunicação entre transmissor e receptor passando pelas
 camadas de aplicação (chat), enlace (enquadramento e controle de erros) e
@@ -28,6 +34,12 @@ Executar os testes:
 python3 testes.py
 ```
 
+Executar o experimento reproduzível com ruído (sem criar arquivos):
+
+```bash
+python3 -B experimento_ruido.py
+```
+
 ## Arquivos
 
 | Arquivo | Conteúdo | Responsável |
@@ -38,6 +50,8 @@ python3 testes.py
 | `CamadaEnlace.py` | Enquadramento, detecção e correção de erros | Luidgi |
 | `CamadaFisica.py` | Banda-base, modulação por portadora e meio com ruído | Arthur |
 | `testes.py` | Testes de cada camada e da integração | grupo |
+| `experimento_ruido.py` | Transmissões repetidas com semente fixa e níveis de ruído | grupo |
+| `relatorio/relatorio_final.tex` e `.pdf` | Fonte e relatório final para revisão | grupo |
 
 ## Fluxo dos dados
 

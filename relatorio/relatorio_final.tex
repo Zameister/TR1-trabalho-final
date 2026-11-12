@@ -128,7 +128,7 @@ A interface contém um campo de entrada e um botão \emph{Enviar}; a tecla Enter
 
 Os painéis TX e RX ficam lado a lado. O TX mostra bits da aplicação, quadros com EDC, bits enquadrados e gráficos de banda-base e portadora. O RX mostra histórico de texto, bits entregues à aplicação, quantidade e situação dos quadros, bits recuperados pela física e gráfico do sinal recebido. A GUI usa os estados \texttt{ok}, \texttt{corrigido} e \texttt{erro\_detectado}; quando o desenquadramento não recupera um quadro, a diferença entre as contagens TX e RX sinaliza a perda. Cada gráfico exibe as primeiras 800 amostras do sinal disponível, para limitar a extensão visual.
 
-O encadeamento entre botão, configuração e simulador foi conferido no código. A janela ainda \textbf{não foi validada visualmente em Linux}: o ambiente usado para os testes de linha de comando é Windows e não possui o módulo \texttt{gi}. A Figura~1 do enunciado apresenta mais pontos intermediários do RX do que a GUI atual mostra separadamente, sobretudo quadros logo após o desenquadramento e amostradores distintos para as alternativas físicas. Essa diferença de apresentação deve ser conferida na revisão final da interface.
+O grupo executou a interface no Ubuntu 24.04 por meio do WSL~2 e observou o envio de mensagens, a recuperação do texto e a exibição dos gráficos. Após essa validação, ajustamos o tratamento de entrada vazia, a indicação de quadros não aceitos, o título do gráfico RX e o aviso de resultados anteriores quando ocorre um erro. Os callbacks foram testados sem GTK na suíte e exercitados também em uma janela GTK real no WSL~2. A apresentação visual das novas mensagens ainda deve ser reconferida manualmente no Linux. A Figura~1 do enunciado mostra mais pontos intermediários do RX do que a interface apresenta separadamente, sobretudo quadros logo após o desenquadramento e amostradores distintos para as alternativas físicas.
 
 \section{Camada de enlace: quadros e enquadramento}
 
@@ -181,6 +181,8 @@ O cálculo é manual em listas de bits, sem \texttt{zlib} ou biblioteca de CRC. 
 O código de Hamming coloca oito bits de dados nas posições \(3,5,6,7,9,10,11,12\) de um bloco de 12 bits; as posições \(1,2,4,8\) recebem paridades pares. Cada paridade cobre as posições cujo índice binário contém o bit correspondente. Para os dados \texttt{11010010}, o bloco calculado é \texttt{011010110010}. Se o bit da posição 5 for invertido, as verificações de paridade 1 e 4 falham: a síndrome \(1+4=5\) indica o bit a corrigir. O receptor então recupera os oito bits originais e informa \texttt{corrigido}.
 
 Cada byte de dados é codificado separadamente. Quando necessário, acrescentam-se quatro zeros para que o quadro codificado continue múltiplo de oito bits; o receptor verifica esse preenchimento. Hamming(12,8) corrige um erro por bloco de 12 bits. Sem uma paridade global adicional, dois ou mais erros no mesmo bloco não são garantidamente detectados ou corrigidos.
+
+Ao combinar entrelaçamento e Hamming, a ordem das etapas importa: o desenquadramento verifica primeiro a paridade por coluna e descarta o quadro se ela falhar. Só os quadros devolvidos por essa etapa chegam à verificação de Hamming. Um erro simples que o Hamming corrigiria isoladamente pode, portanto, ser descartado antes da correção. Um teste específico reproduz essa situação; não alteramos a ordem de processamento apenas para favorecer a correção.
 
 \section{Camada física: codificação e modulação}
 
@@ -236,10 +238,9 @@ em que \(\mu\) é a média configurada e \(\sigma\) o desvio padrão configurado
 
 O receptor pode recuperar menos quadros se o ruído destruir cabeçalhos, flags ou bits de dados. A verificação de erro descarta quadros detectados como corrompidos, enquanto Hamming pode corrigir erros simples dentro de cada bloco. Nenhum desses mecanismos garante recuperação perfeita em ruído arbitrariamente forte. A interface permite ajustar \(\mu\) entre \(-2\) e \(2\) V e \(\sigma\) entre \(0\) e \(2\) V.
 
-\clearpage
 \section{Testes e resultados da versão integrada}
 
-Em 11 de novembro de 2026, a suíte de testes presente no repositório, \texttt{testes.py}, foi executada na branch \texttt{integracao-final} com o comando \texttt{python -B testes.py}, usando Python 3.13.7 em Windows. O resumo observado foi \textbf{47 OK, 0 FALHOU e 0 PENDENTE}. Esses resultados se referem ao arquivo do projeto; não representam uma execução separada de testes eventualmente fornecidos pelo professor. Os testes se distribuem em três de aplicação, 32 de enlace, dez de física e meio e dois de integração. O teste integrado sem ruído percorre as \(4\times4\times3\times5=240\) combinações de enquadramento, controle de erro, banda-base e escolha de portadora (incluindo nenhuma), com tamanhos de quadro entre 1 e 16 bytes. O teste de ruído forte exige ausência de erro de execução; ele não exige que o texto chegue intacto.
+Em 11 de novembro de 2026, executamos a suíte \texttt{testes.py} do repositório na branch \texttt{integracao-final}, com Python 3.13.7 em Windows e Python 3.12.3 no Ubuntu 24.04. Em ambos os ambientes, o comando \texttt{python -B testes.py} apresentou \textbf{53 OK, 0 FALHOU e 0 PENDENTE}. São três testes de aplicação, 34 de enlace, dez de física e meio, dois de integração e quatro de callbacks da interface sem GTK. Esse conjunto pertence ao projeto; não corresponde a uma execução separada de testes eventualmente fornecidos pelo professor. O teste integrado sem ruído percorre as \(4\times4\times3\times5=240\) combinações de enquadramento, controle de erro, banda-base e escolha de portadora (incluindo nenhuma), com tamanhos de quadro entre 1 e 16 bytes. O teste de ruído forte exige ausência de erro de execução; ele não exige que o texto chegue intacto.
 
 Além da suíte, foram realizadas quatro transmissões completas diretamente pela função \texttt{simular}, todas com \(\mu=0\) V e \(\sigma=0\) V. Em todos os casos, não houve erro de execução, os quadros recebidos tiveram estado \texttt{ok} e o texto RX coincidiu exatamente com o texto TX.
 
@@ -272,20 +273,95 @@ Caracteres especiais\textsuperscript{b} & Byte Stuffing; paridade;\newline NRZ-P
 \end{minipage}
 \end{table}
 
-Os resultados acima não são uma validação visual da interface. A execução de \texttt{Simulador.py} neste ambiente para no carregamento de \texttt{gi}, dependência da GUI GTK indisponível no Windows usado nos testes. A abertura da janela, o desenho efetivo dos gráficos e a interação com todos os controles devem ser conferidos em Linux antes da entrega.
+\subsection{Execuções pela interface no Linux}
 
-\section{Contribuições, decisões e limitações}
+O grupo também executou a interface GTK no Ubuntu 24.04 por WSL~2 com média de ruído zero. Foram cinco condições: contagem, CRC-32 e NRZ-Polar sem portadora, com desvio padrão \(0\), \(0{,}50\) e \(1{,}50\) V; a mesma configuração com 32-QAM e desvio zero; e entrelaçamento, Hamming, Manchester e 8PSK com desvio \(0{,}50\) V. Em todas, a mensagem \texttt{Olá, mundo!} foi recuperada, dois quadros tiveram situação \texttt{ok} e os gráficos foram exibidos. Esses resultados foram informados pelo grupo; não os reproduzimos visualmente no Windows. Não houve indicação de correção Hamming nessas cinco execuções.
 
-O \texttt{README.md} atribui a \textbf{Luidgi Varela Carneiro} (matrícula 231011669) a camada de enlace, a \textbf{Arthur Souza Chagas} (matrícula 221037385) a camada física e o meio com ruído, e a \textbf{Isaac Junior Araujo Gomes} (matrícula 231025270) a camada de aplicação e a interface. \texttt{Simulador.py}, \texttt{testes.py} e \texttt{README.md} são descritos como arquivos de responsabilidade compartilhada; a documentação disponível não detalha a divisão individual dessas tarefas.
+\pagebreak
+Os ajustes posteriores a essas cinco execuções passaram nos testes de callbacks com substitutos dos componentes gráficos. Também abrimos uma janela GTK real no Ubuntu 24.04 via WSL~2 e exercitamos envio sem ruído, entrada vazia, aviso após erro, indicação de nenhum quadro aceito, nova transmissão e título do gráfico com ruído. Esses testes funcionais não substituem uma nova inspeção visual manual do layout atualizado no Linux.
 
-As decisões de projeto registradas incluem a aplicação do controle de erro antes do enquadramento, o cabeçalho de contagem que exclui a si próprio, o checksum de oito bits dos exemplos de aula, a paridade por coluna no entrelaçamento e o uso de bits diretamente nos moduladores de portadora. A seção individual de enlace registra três ajustes feitos durante o desenvolvimento: corrigir a contagem para corresponder aos slides, substituir a transposição inicialmente considerada pela paridade por coluna e mudar o checksum de uma proposta de 16 para oito bits. Não há registro suficiente para atribuir dificuldades pessoais aos integrantes.
+\section{Experimento reproduzível com ruído}
 
-As principais limitações técnicas são distintas de defeitos de implementação: paridade pode deixar passar uma quantidade par de inversões; checksum não detecta toda combinação de erros; Hamming(12,8) não garante correção de múltiplos erros no mesmo bloco; a contagem pode perder sincronismo se seu cabeçalho mudar; ruído forte pode impedir a recuperação do texto. A GUI mostra apenas as primeiras 800 amostras de cada gráfico e ainda depende de validação visual no Linux. Os dados de ruído apresentados na seção individual de física não foram reproduzidos nesta execução e, por isso, não são tratados aqui como resultados finais verificados.
+O script \texttt{experimento\_ruido.py} foi usado para observar o efeito do ruído sobre quadros completos com a mensagem \texttt{Olá, mundo!} (12 bytes UTF-8), quadros de até oito bytes, média \(\mu=0\) V e 40 transmissões por condição. Cada transmissão gera dois quadros, portanto cada linha da Tabela~\ref{tab:ruido} parte de 80 quadros TX. Para cada par configuração--desvio, o script reinicia \texttt{random.seed} com \(20261111+100i+j\), onde \(i\in\{0,1,2\}\) identifica a configuração e \(j\in\{0,1,2,3\}\) identifica o desvio na ordem \(0;0{,}5;1{,}0;1{,}5\) V. O \texttt{README.md} traz o comando de reprodução.
+
+As configurações são: \textbf{C}, contagem, CRC-32, NRZ-Polar, sem portadora; \textbf{Q}, inserção de bytes, CRC-32, NRZ-Polar e 32-QAM; \textbf{E}, entrelaçamento com paridade por coluna, Hamming, Manchester e 8PSK. Na configuração Q, a opção NRZ-Polar gera o gráfico de banda-base, mas a transmissão pelo meio usa a portadora 32-QAM; na E ocorre o mesmo com Manchester e 8PSK.
+
+Contamos como \emph{aceito} cada quadro cujo controle de erro retornou \texttt{ok} ou \texttt{corrigido}; os corrigidos são um subconjunto dos aceitos. \emph{Rejeitado pelo EDC} significa que um quadro chegou à verificação, mas recebeu \texttt{erro\_detectado}. A coluna \emph{sem estado RX} é o total TX menos os quadros aceitos e rejeitados pelo EDC: pode incluir perda de delimitação ou descarte anterior pela paridade por coluna do entrelaçamento. \emph{Texto exato} conta transmissões cujo texto recebido coincidiu integralmente com o enviado.
+
+\begin{table}[htbp]
+\centering
+\caption{Resultado com semente fixa, reproduzido em Python 3.13.7 no Windows e Python 3.12.3 no Ubuntu; 40 transmissões e 80 quadros TX por linha.}
+\label{tab:ruido}
+\small
+\renewcommand{\arraystretch}{1.15}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{c c r r r r r r}
+\toprule
+Config. & \(\sigma\) (V) & TX & Aceitos & Corrigidos & EDC rejeitou & Sem estado RX & Texto exato \\
+\midrule
+C & 0,0 & 80 & 80 & 0 & 0 & 0 & 40/40 \\
+C & 0,5 & 80 & 80 & 0 & 0 & 0 & 40/40 \\
+C & 1,0 & 80 & 80 & 0 & 0 & 0 & 40/40 \\
+C & 1,5 & 80 & 71 & 0 & 5 & 4 & 33/40 \\
+\midrule
+Q & 0,0 & 80 & 80 & 0 & 0 & 0 & 40/40 \\
+Q & 0,5 & 80 & 4 & 0 & 59 & 17 & 0/40 \\
+Q & 1,0 & 80 & 0 & 0 & 16 & 64 & 0/40 \\
+Q & 1,5 & 80 & 0 & 0 & 6 & 74 & 0/40 \\
+\midrule
+E & 0,0 & 80 & 80 & 0 & 0 & 0 & 40/40 \\
+E & 0,5 & 80 & 80 & 0 & 0 & 0 & 40/40 \\
+E & 1,0 & 80 & 7 & 3 & 0 & 73 & 0/40 \\
+E & 1,5 & 80 & 1 & 1 & 0 & 79 & 0/40 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\clearpage
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=5.1cm,y=0.045cm, every node/.style={font=\small}]
+\foreach \y in {0,25,50,75,100} {
+  \draw[gray!25] (0,\y)--(1.5,\y);
+  \node[anchor=east] at (-0.05,\y) {\y};
+}
+\draw[->] (0,0)--(1.65,0) node[anchor=west] {\(\sigma\) (V)};
+\draw[->] (0,0)--(0,108) node[anchor=south] {Aceitação (\%)};
+\foreach \x/\rotulo in {0/0,0.5/{0,5},1/{1,0},1.5/{1,5}} {
+  \draw (\x,0)--(\x,-2);
+  \node[anchor=north] at (\x,-3) {\rotulo};
+}
+\draw[very thick,azul] plot coordinates {(0,100) (0.5,100) (1,100) (1.5,88.75)};
+\draw[very thick,red,dashed] plot coordinates {(0,100) (0.5,5) (1,0) (1.5,0)};
+\draw[very thick,green!50!black,dotted] plot coordinates {(0,100) (0.5,100) (1,8.75) (1.5,1.25)};
+\node[anchor=west,text=azul] at (1.7,92) {C: contagem/CRC/NRZ};
+\node[anchor=west,text=red] at (1.7,78) {Q: bytes/CRC/32-QAM};
+\node[anchor=west,text=green!50!black] at (1.7,64) {E: entrelaçamento/Hamming/8PSK};
+\end{tikzpicture}
+\caption{Percentual de quadros aceitos nas condições da Tabela~\ref{tab:ruido}. Cada ponto corresponde a 80 quadros transmitidos.}
+\label{fig:ruido}
+\end{figure}
+
+Na amostra executada, C preservou todos os quadros até \(\sigma=1{,}0\) V e aceitou 71 de 80 em \(1{,}5\) V; Q perdeu quadros já em \(0{,}5\) V. Isso é coerente com as decisões por correlação da 32-QAM e a distância entre pontos da constelação nesta escala, mas não representa uma garantia universal de desempenho. Na configuração E, três quadros foram corrigidos em \(1{,}0\) V, porém 73 não chegaram à etapa de controle de erro com um estado RX. O teste de erro simples confirmou que a paridade por coluna pode descartar um quadro que o Hamming, isoladamente, corrigiria. As taxas dependem da semente, do tamanho da amostra e dos parâmetros escolhidos; o script permite repetir exatamente esta execução.
+
+\section{Membros: atividades, decisões e dificuldades}
+
+\textbf{Luidgi Varela Carneiro} (matrícula 231011669) implementou na camada de enlace a divisão dos dados em quadros, os quatro mecanismos de enquadramento e os controles de erro por paridade, checksum, CRC-32 e Hamming(12,8). Também preparou e integrou a versão conjunta na branch \texttt{integracao-final}, preservando as implementações dos demais componentes.
+
+\textbf{Arthur Souza Chagas} (matrícula 221037385) implementou as três codificações de banda-base, as quatro modulações por portadora e as respectivas operações de recepção. Sua camada física representa o sinal por amostras de tensão; o meio de comunicação acrescenta ruído gaussiano conforme média e desvio padrão configurados.
+
+\textbf{Isaac Junior Araujo Gomes} (matrícula 231025270) implementou a conversão entre texto UTF-8 e bits e a interface GTK~3. A interface reúne controles de configuração, entrada de mensagem, histórico recebido, estados dos quadros e gráficos dos sinais TX e RX. \texttt{Simulador.py}, \texttt{testes.py} e \texttt{README.md} são arquivos compartilhados; a documentação do grupo não individualiza todas as alterações neles.
+
+As decisões registradas incluem calcular o controle de erro antes do enquadramento, excluir o próprio cabeçalho da contagem, usar checksum de oito bits, acrescentar paridade por coluna no entrelaçamento e alimentar os moduladores diretamente com bits. A seção individual de enlace documenta ajustes necessários para alinhar três decisões aos exemplos de aula: contagem de caracteres, interpretação do entrelaçamento e largura do checksum. Esses são desafios documentados do desenvolvimento, sem atribuição de experiências pessoais não registradas.
+
+A leitura da implementação também mostra desafios técnicos de integração: manter a mesma representação de bits nas três camadas, conservar os limites dos quadros após a modulação e recuperar fase e amplitude pelas projeções \(I/Q\) na 8PSK e na 32-QAM. Esses pontos são inferidos do funcionamento do código, não de relatos pessoais. Para executar a GUI no Linux são necessárias as dependências GTK~3 e Matplotlib descritas no \texttt{README.md}; os testes sem janela no Windows não substituem a validação visual feita pelo grupo no Ubuntu 24.04.
+
+As limitações dos protocolos permanecem: paridade pode deixar passar uma quantidade par de inversões; checksum não detecta toda combinação de erros; Hamming(12,8) não garante corrigir erros múltiplos no mesmo bloco; a contagem pode perder sincronismo quando seu cabeçalho muda. A paridade do entrelaçamento pode ainda descartar um quadro antes que Hamming tente corrigi-lo. O canal implementa ruído gaussiano aditivo por amostra, e a GUI exibe somente as primeiras 800 amostras de cada gráfico. O botão de envio chama a simulação de forma síncrona; a responsividade da janela sob mensagens muito extensas ainda requer medição em Linux. Os resultados antigos de ruído da seção individual de física não foram incorporados à Tabela~\ref{tab:ruido}, que usa apenas medições reproduzidas nesta versão.
 
 \section{Conclusão}
 
-A versão integrada realiza o percurso completo de texto a sinal elétrico e de sinal recebido a texto, com enquadramento, detecção ou correção de erros e opções de banda-base e portadora. A suíte de testes do repositório passou com 47 testes OK, sem falhas ou pendências, e quatro mensagens de características diferentes foram recuperadas integralmente na ausência de ruído. Esses resultados demonstram que as convenções entre as camadas e a rotina de integração funcionaram nos cenários executados.
+O simulador integrado realiza o percurso de texto a bits, de bits a quadros, de quadros a sinal elétrico e, no receptor, o percurso inverso. A camada de aplicação apresenta o chat; a de enlace oferece enquadramento e detecção ou correção de erros; a física codifica e modula os bits; o meio acrescenta ruído gaussiano. A suíte do repositório concluiu 53 testes sem falhas ou pendências, e quatro mensagens de características distintas foram recuperadas integralmente sem ruído. O grupo também observou pela GUI no Ubuntu 24.04 a recuperação de \texttt{Olá, mundo!} em cinco configurações, com dois quadros \texttt{ok} por execução e gráficos exibidos.
 
-O projeto também evidencia a diferença entre detectar, corrigir e tolerar erros: os protocolos de enlace oferecem garantias distintas, e a recuperação depende da qualidade do sinal físico. O ruído gaussiano ajustável permite observar essa relação sem confundir uma alteração esperada do sinal com uma falha de execução. A interface GTK foi implementada e ligada ao simulador no código, mas sua apresentação e sua operação visual ainda precisam ser confirmadas em Linux. Portanto, a validação final do produto e a preparação do pacote para o Moodle permanecem etapas posteriores à produção deste relatório.
+No experimento reproduzível, 480 transmissões permitiram comparar três conjuntos de protocolos em quatro intensidades de ruído. Os resultados mostram que a recuperação depende da codificação física, da delimitação e da ordem dos mecanismos de erro: a 32-QAM desta implementação perdeu quadros nas condições mais ruidosas, e a paridade por coluna pôde impedir uma correção possível pelo Hamming. As decisões sobre contagem, entrelaçamento e checksum exigiram revisão durante o desenvolvimento; os cálculos \(I/Q\), a integração das camadas e a execução da GUI em Linux também demandam compreensão técnica do grupo. O modelo é uma simulação amostrada de um canal com ruído gaussiano, não uma rede física completa. A interface atualizada ainda precisa de nova checagem visual após os últimos ajustes, e a entrega compactada ao Moodle permanece uma etapa posterior à revisão do grupo.
 
 \end{document}
