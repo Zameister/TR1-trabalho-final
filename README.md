@@ -114,17 +114,10 @@ Se ainda não houver WSL 2, abra o PowerShell e instale a distribuição (a conf
 wsl --install -d Ubuntu-24.04
 ```
 
-Após criar o usuário do Ubuntu, abra o terminal da distribuição. Para usar um projeto que já esteja no disco `C:`, entre na pasta correspondente sob `/mnt/c`; ajuste o caminho ao local dos seus arquivos:
+Após criar o usuário do Ubuntu, extraia o ZIP em uma pasta do Windows e abra o terminal da distribuição. Para um ZIP extraído em `Downloads`, entre na pasta principal do projeto pelo caminho `/mnt/c`; ajuste o nome do usuário e o local conforme necessário:
 
 ```bash
-cd /mnt/c/Users/SEU_USUARIO/Downloads/TR1-trabalho-final
-```
-
-Outra opção é clonar a branch dentro do próprio Ubuntu, se `git` estiver disponível:
-
-```bash
-git clone --branch integracao-final --single-branch https://github.com/Zameister/TR1-trabalho-final.git
-cd TR1-trabalho-final
+cd /mnt/c/Users/SEU_USUARIO/Downloads/TR1_Trabalho_Final_Luidgi_Arthur_Isaac
 ```
 
 No terminal **Ubuntu**, instale as mesmas dependências da seção Linux e execute o programa:

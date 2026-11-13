@@ -235,7 +235,7 @@ Os testes da camada de enlace cobrem exemplos exatos dos slides, ida e volta de 
 - exemplo, ida e volta e detecção de erro para paridade, checksum, CRC e Hamming;
 - codificação e correção do exemplo de Hamming da aula 09.
 
-Na última execução, a suíte apresentou **32 testes OK, 0 falhas e 15 pendentes**. As pendências correspondem à aplicação, à camada física e aos testes de integração que ainda dependem dessas partes ou não são executados como aprovados no estado atual do projeto. Portanto, esse resultado não significa que todos os testes do simulador estejam concluídos.
+Na versão integrada, a suíte do projeto apresentou **53 testes OK, 0 falhas e 0 pendentes**. Desse total, 34 testes cobrem a camada de enlace; os demais cobrem aplicação, camada física e meio, integração e callbacks da interface.
 
 ## 7. Dificuldades e limitações
 
