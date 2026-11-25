@@ -25,10 +25,7 @@ ESC = [0, 1, 1, 1, 1, 1, 0, 1]    # 0x7D
 # Polinômio gerador CRC-32 do padrão IEEE 802 (x^32 + x^26 + ... + 1).
 POLINOMIO_CRC32 = 0x104C11DB7
 
-# Posições (começando em 1) dos bits de dados e de paridade no código
-# de Hamming(12,8): as potências de 2 guardam a paridade.
-POSICOES_PARIDADE_HAMMING = [1, 2, 4, 8]
-POSICOES_DADOS_HAMMING = [3, 5, 6, 7, 9, 10, 11, 12]
+# No Hamming, as posições numeradas por potências de 2 guardam a paridade.
 
 
 # ---------------------------------------------------------------------
@@ -480,121 +477,97 @@ def verificar_crc32(bits):
 
 
 # ---------------------------------------------------------------------
-# Correção de erros: código de Hamming(12,8)
+# Correção de erros: código de Hamming com bloco variável
 # ---------------------------------------------------------------------
 
-def codificar_hamming_byte(byte):
-    """
-    Codifica 8 bits de dados em 12 bits. As posições 1, 2, 4 e 8 guardam
-    paridades; cada paridade p cobre as posições cujo número tem o bit p
-    ligado (paridade par).
-    """
-    if len(byte) != 8 or any(bit not in (0, 1) for bit in byte):
+def quantidade_paridades_hamming(quantidade_dados):
+    """Menor r que satisfaz 2^r >= m + r + 1."""
+    r = 0
+    while (1 << r) < quantidade_dados + r + 1:
+        r += 1
+    return r
+
+
+def codificar_hamming_bloco(dados):
+    """Insere as paridades nas posições 1, 2, 4, 8, ... de um bloco."""
+    if not dados or any(bit not in (0, 1) for bit in dados):
         return []
 
-    codigo = [0] * 12
+    r = quantidade_paridades_hamming(len(dados))
+    tamanho = len(dados) + r
+    codigo = [0] * tamanho
+    posicoes_paridade = [1 << indice for indice in range(r)]
+    posicoes_dados = [posicao for posicao in range(1, tamanho + 1)
+                      if posicao not in posicoes_paridade]
 
-    for posicao, bit in zip(POSICOES_DADOS_HAMMING, byte):
+    for posicao, bit in zip(posicoes_dados, dados):
         codigo[posicao - 1] = bit
 
-    for posicao_paridade in POSICOES_PARIDADE_HAMMING:
+    for paridade in posicoes_paridade:
         soma = 0
-        for posicao in range(1, 13):
-            if posicao & posicao_paridade:
+        for posicao in range(1, tamanho + 1):
+            if posicao & paridade:
                 soma ^= codigo[posicao - 1]
-        codigo[posicao_paridade - 1] = soma
+        codigo[paridade - 1] = soma
 
     return codigo
 
 
-def decodificar_hamming_bloco(bloco):
-    """
-    Recebe 12 bits e calcula a síndrome (soma das paridades que falharam).
-    Síndrome 0: sem erro. Síndrome de 1 a 12: inverte o bit daquela posição.
-    Síndrome maior que 12: erro que não pode ser corrigido.
-    Retorna (8 bits de dados, situação), situação em "ok", "corrigido"
-    ou "erro_detectado".
-    """
-    if len(bloco) != 12 or any(bit not in (0, 1) for bit in bloco):
+def decodificar_hamming_bloco(bloco, quantidade_dados):
+    """Usa a síndrome para corrigir um bit e devolve os dados originais."""
+    r = quantidade_paridades_hamming(quantidade_dados)
+    if (quantidade_dados < 1 or len(bloco) != quantidade_dados + r
+            or any(bit not in (0, 1) for bit in bloco)):
         return None, "erro_detectado"
 
     sindrome = 0
-    for posicao_paridade in POSICOES_PARIDADE_HAMMING:
+    for indice in range(r):
+        paridade = 1 << indice
         soma = 0
-        for posicao in range(1, 13):
-            if posicao & posicao_paridade:
+        for posicao in range(1, len(bloco) + 1):
+            if posicao & paridade:
                 soma ^= bloco[posicao - 1]
-        if soma != 0:
-            sindrome += posicao_paridade
+        if soma:
+            sindrome += paridade
 
-    if sindrome > 12:
+    if sindrome > len(bloco):
         return None, "erro_detectado"
 
-    situacao = "ok"
-    bloco_corrigido = bloco[:]
-    if sindrome != 0:
-        bloco_corrigido[sindrome - 1] ^= 1
-        situacao = "corrigido"
+    corrigido = bloco[:]
+    if sindrome:
+        corrigido[sindrome - 1] ^= 1
 
-    dados = []
-    for posicao in POSICOES_DADOS_HAMMING:
-        dados.append(bloco_corrigido[posicao - 1])
-
-    return dados, situacao
+    dados = [corrigido[posicao - 1] for posicao in range(1, len(bloco) + 1)
+             if posicao & (posicao - 1)]
+    return dados, "corrigido" if sindrome else "ok"
 
 
 def adicionar_hamming(bits):
-    """
-    Codifica cada byte em 12 bits e completa o resultado com zeros até
-    um múltiplo de 8 (sobram 0 ou 4 bits de preenchimento).
-    """
-    if len(bits) % 8 != 0:
+    """Codifica o quadro inteiro e completa com zeros até um byte."""
+    if not bits or len(bits) % 8 != 0 or any(bit not in (0, 1) for bit in bits):
         return []
 
-    resultado = []
-    for inicio in range(0, len(bits), 8):
-        resultado += codificar_hamming_byte(bits[inicio:inicio + 8])
-
-    while len(resultado) % 8 != 0:
-        resultado.append(0)
-
+    resultado = codificar_hamming_bloco(bits)
+    resultado += [0] * (-len(resultado) % 8)
     return resultado
 
 
-def verificar_hamming(bits):
-    """
-    Decodifica cada bloco de 12 bits e valida os quatro zeros de
-    preenchimento, quando presentes. Retorna (dados, "ok"), (dados,
-    "corrigido") se algum bit foi corrigido, ou
-    (None, "erro_detectado").
-    """
-    if len(bits) < 12 or len(bits) % 8 != 0:
+def verificar_hamming(bits, tamanho_quadro=64):
+    """Deduz os bytes de dados pelo tamanho recebido e valida o preenchimento."""
+    if (type(tamanho_quadro) is not int or not 1 <= tamanho_quadro <= 64
+            or not bits or len(bits) % 8 != 0):
         return None, "erro_detectado"
 
-    resto = len(bits) % 12
-    if resto not in (0, 4):
-        return None, "erro_detectado"
-    if resto == 4 and bits[-4:] != [0, 0, 0, 0]:
-        return None, "erro_detectado"
-
-    dados = []
-    situacao = "ok"
-    quantidade_blocos = len(bits) // 12
-
-    for indice in range(quantidade_blocos):
-        inicio = indice * 12
-        bloco, situacao_bloco = decodificar_hamming_bloco(bits[inicio:inicio + 12])
-        if situacao_bloco == "erro_detectado":
+    for quantidade_bytes in range(1, tamanho_quadro + 1):
+        quantidade_dados = quantidade_bytes * 8
+        tamanho_codigo = quantidade_dados + quantidade_paridades_hamming(quantidade_dados)
+        if (tamanho_codigo + 7) // 8 != len(bits) // 8:
+            continue
+        if any(bit != 0 for bit in bits[tamanho_codigo:]):
             return None, "erro_detectado"
+        return decodificar_hamming_bloco(bits[:tamanho_codigo], quantidade_dados)
 
-        dados += bloco
-        if situacao_bloco == "corrigido":
-            situacao = "corrigido"
-
-    if not dados:
-        return None, "erro_detectado"
-
-    return dados, situacao
+    return None, "erro_detectado"
 
 
 # ---------------------------------------------------------------------
@@ -614,7 +587,7 @@ def adicionar_controle_erro(bits, tipo):
     raise ValueError("Tipo de controle de erro desconhecido: " + tipo)
 
 
-def verificar_controle_erro(bits, tipo):
+def verificar_controle_erro(bits, tipo, tamanho_quadro=64):
     """
     Retorna (dados, situacao). situacao é "ok", "corrigido" ou
     "erro_detectado"; quando é "erro_detectado", dados é None
@@ -627,7 +600,7 @@ def verificar_controle_erro(bits, tipo):
     if tipo == "crc":
         return verificar_crc32(bits)
     if tipo == "hamming":
-        return verificar_hamming(bits)
+        return verificar_hamming(bits, tamanho_quadro)
     raise ValueError("Tipo de controle de erro desconhecido: " + tipo)
 
 
@@ -669,5 +642,5 @@ def tamanho_edc(tipo, tamanho_quadro):
     if tipo == "crc":
         return 32
     if tipo == "hamming":
-        return 4 * tamanho_quadro
+        return quantidade_paridades_hamming(8 * tamanho_quadro)
     return 0

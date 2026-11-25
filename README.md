@@ -6,7 +6,7 @@ Trabalho final de Teleinformática e Redes 1 da Universidade de Brasília. O sim
 
 - Chat de texto: codificação UTF-8 em bits e recuperação da mensagem no receptor.
 - Quatro enquadramentos: contagem de caracteres, entrelaçamento com paridade por coluna, inserção de bytes e inserção de bits.
-- Quatro controles de erro: paridade par, checksum de 8 bits, CRC-32 e Hamming(12,8).
+- Quatro controles de erro: paridade par, checksum de 8 bits, CRC-32 e Hamming variável por quadro.
 - Três codificações de banda-base: NRZ-Polar, Manchester e Bipolar (AMI).
 - Quatro modulações por portadora: ASK, FSK, 8PSK e 32-QAM; também é possível transmitir sem portadora.
 - Meio de comunicação com amostras de tensão em volts e ruído gaussiano de média e desvio padrão configuráveis.
@@ -48,7 +48,7 @@ O controle de erro é acrescentado a cada quadro **antes** do enquadramento. No 
 - **Paridade par:** o bit de paridade ocupa o último lugar de um byte com sete zeros iniciais. A interface informa um bit de EDC, mas oito bits são transmitidos.
 - **Checksum:** soma de segmentos de oito bits em complemento de um, com retorno do carry; o receptor inclui o checksum recebido na soma.
 - **CRC-32:** divisão binária por XOR com o polinômio IEEE 802 `0x104C11DB7`. A versão de sala de aula não usa valor inicial nem inversão final.
-- **Hamming(12,8):** quatro bits de paridade para cada byte de dados; corrige um erro por bloco de 12 bits. Erros múltiplos no mesmo bloco não têm correção garantida.
+- **Hamming variável:** cada quadro de dados forma um bloco. Para `m` bits de dados, usa o menor `r` que satisfaz `2^r >= m + r + 1`. Os bits de paridade ficam nas posições 1, 2, 4, 8, ...; XOR calcula a paridade, AND seleciona as posições cobertas, e a síndrome localiza um bit alterado. O código é completado com zeros até um byte. Após o desenquadramento, o receptor deduz `m` pelo comprimento recebido e pelo limite de bytes configurado, inclusive no último quadro menor. O EDC mostrado na interface é a quantidade de bits de paridade para um quadro cheio; o último pode usar menos. Erros múltiplos no mesmo bloco não têm correção garantida: dois bits invertidos podem até produzir uma síndrome que aponta incorretamente para um terceiro bit.
 - **Banda-base:** Manchester usa XOR do NRZ com o clock; Bipolar usa AMI (`0 → 0 V`, `1` alterna entre `+V` e `−V`).
 - **Portadora:** 8PSK usa oito fases em passos de 45° com código Gray; 32-QAM usa uma constelação em cruz de 6 × 6 pontos sem os quatro cantos.
 
@@ -152,7 +152,7 @@ Na raiz do projeto:
 python3 -B testes.py
 ```
 
-A suíte **do repositório** cobre aplicação, enlace, física, meio, integração e callbacks da GUI sem abrir GTK. Na versão revisada, sua execução apresentou **53 OK, 0 falhas e 0 pendentes** no Windows e no Ubuntu 24.04. Confira sempre o resumo impresso pela sua própria execução; essa contagem pode mudar se os testes forem alterados. Os testes sem janela não substituem a inspeção visual da interface.
+A suíte **do repositório** cobre aplicação, enlace, física, meio, integração e callbacks da GUI sem abrir GTK. Nesta branch experimental, sua execução no Windows e no Ubuntu 24.04 (WSL 2) apresentou **63 OK, 0 falhas e 0 pendentes** em cada ambiente. Confira sempre o resumo impresso pela sua própria execução; essa contagem pode mudar se os testes forem alterados. Os testes sem janela não substituem a inspeção visual da interface.
 
 ## Reproduzir o experimento de ruído
 
@@ -162,7 +162,7 @@ python3 -B experimento_ruido.py
 
 O script usa `Olá, mundo!`, quadros de até oito bytes e média de ruído `0` V. Executa 40 transmissões por condição para três configurações (contagem/CRC/NRZ, inserção de bytes/CRC/32-QAM e entrelaçamento/Hamming/8PSK) e quatro desvios padrão (`0`, `0.5`, `1.0` e `1.5` V): **480 transmissões** ao todo. Cada transmissão gera dois quadros TX, ou 80 por condição.
 
-As sementes são fixadas no próprio script por `20261111 + 100 × índice_da_configuração + índice_do_desvio`. A saída informa quadros aceitos, corrigidos, rejeitados pelo controle de erro, quadros sem situação RX e textos recebidos exatamente. O experimento não grava arquivos. Os resultados do relatório valem para essas sementes, configurações e número de transmissões; não são garantias de desempenho em outros cenários.
+As sementes são fixadas no próprio script por `20261111 + 100 × índice_da_configuração + índice_do_desvio`. A saída informa quadros aceitos, corrigidos, rejeitados pelo controle de erro, quadros sem situação RX e textos recebidos exatamente. O experimento não grava arquivos. Os resultados do relatório descrevem a versão entregue; a mudança experimental do Hamming pode alterar os números desta branch. Nenhuma taxa medida garante desempenho em outros cenários.
 
 ## Estrutura dos arquivos
 

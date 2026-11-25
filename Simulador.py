@@ -127,7 +127,8 @@ def receptor(config, meio, resultado):
         bits_aplicacao = []
         situacoes = []
         for quadro in quadros:
-            dados, situacao = enlace.verificar_controle_erro(quadro, config["controle_erro"])
+            dados, situacao = enlace.verificar_controle_erro(
+                quadro, config["controle_erro"], config["tamanho_quadro"])
             situacoes.append(situacao)
             if dados is not None:
                 bits_aplicacao += dados

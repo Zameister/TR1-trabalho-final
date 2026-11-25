@@ -307,7 +307,10 @@ class JanelaSimulador(Gtk.Window):
         tipo_erro = self.combos["controle_erro"].get_active_id()
         tam_quadro = self.spin_tamanho_quadro.get_value_as_int()
         bits_edc = self.tamanho_edc(tipo_erro, tam_quadro)
-        self.rotulo_edc.set_text(f"Tamanho do EDC: {bits_edc} bits")
+        if tipo_erro == "hamming":
+            self.rotulo_edc.set_text(f"Tamanho do EDC: até {bits_edc} bits")
+        else:
+            self.rotulo_edc.set_text(f"Tamanho do EDC: {bits_edc} bits")
 
     def ler_configuracao(self):
         """Monta o dicionário de configuração a partir dos controles da tela."""

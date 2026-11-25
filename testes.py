@@ -176,7 +176,8 @@ def teste_controle_detecta_1_bit(tipo):
             dados = bits_aleatorios(4)
             com_edc = enlace.adicionar_controle_erro(dados, tipo)
             # no Hamming os bits de preenchimento do final não são protegidos
-            limite = (len(com_edc) // 12) * 12 if tipo == "hamming" else len(com_edc)
+            limite = (len(dados) + enlace.quantidade_paridades_hamming(len(dados))
+                      if tipo == "hamming" else len(com_edc))
             posicao = random.randrange(limite)
             com_edc[posicao] ^= 1
             resultado = enlace.verificar_controle_erro(com_edc, tipo)
@@ -219,11 +220,99 @@ def teste_hamming_exemplo():
     # Exemplo 1 dos slides (aula 09): dados 1 101 001 nas posições 3,5..7,9..11
     # dão P1=0, P2=1, P4=0, P8=1 -> 01101011001. Com 8 bits, o 8º bit de
     # dados (posição 12) é 0 e não muda nenhuma paridade.
-    codigo = enlace.codificar_hamming_byte([1, 1, 0, 1, 0, 0, 1, 0])
+    codigo = enlace.codificar_hamming_bloco([1, 1, 0, 1, 0, 0, 1, 0])
     assert codigo == bits_texto("011010110010")
     # erro no quinto bit, como no slide 45: a síndrome aponta a posição 5
     recebido = bits_texto("011000110010")
-    assert enlace.decodificar_hamming_bloco(recebido) == ([1, 1, 0, 1, 0, 0, 1, 0], "corrigido")
+    assert enlace.decodificar_hamming_bloco(recebido, 8) == ([1, 1, 0, 1, 0, 0, 1, 0], "corrigido")
+
+
+def teste_hamming_tamanhos_e_posicoes():
+    """Cada tamanho usa um bloco; toda posição deve ser corrigível."""
+    tamanhos_codificados = []
+    for tamanho in range(1, 65):
+        m = tamanho * 8
+        r = enlace.quantidade_paridades_hamming(m)
+        tamanhos_codificados.append((m + r + 7) // 8)
+    assert len(set(tamanhos_codificados)) == 64  # RX identifica os bytes de dados sem cabeçalho novo
+
+    for tamanho in [1, 2, 4, 8, 16, 32, 64]:
+        dados = bits_aleatorios(tamanho)
+        r = enlace.quantidade_paridades_hamming(tamanho * 8)
+        assert (1 << r) >= tamanho * 8 + r + 1
+        assert (1 << (r - 1)) < tamanho * 8 + r
+        assert enlace.tamanho_edc("hamming", tamanho) == r
+        codigo = enlace.adicionar_hamming(dados)
+        assert len(codigo) == ((tamanho * 8 + r + 7) // 8) * 8
+        assert enlace.verificar_hamming(codigo, tamanho) == (dados, "ok")
+        for posicao in range(tamanho * 8 + r):
+            recebido = codigo[:]
+            recebido[posicao] ^= 1
+            assert enlace.verificar_hamming(recebido, tamanho) == (dados, "corrigido"), (tamanho, posicao)
+        if len(codigo) > tamanho * 8 + r:
+            recebido = codigo[:]
+            recebido[-1] ^= 1
+            assert enlace.verificar_hamming(recebido, tamanho) == (None, "erro_detectado")
+        if tamanho > 1:
+            assert enlace.verificar_hamming(codigo, tamanho - 1) == (None, "erro_detectado")
+
+
+def teste_hamming_enquadramentos_e_ultimo_quadro():
+    """O tamanho do último quadro é inferido após cada desenquadramento."""
+    for tamanho in [1, 2, 4, 8, 16, 32, 64]:
+        for comprimento in [1, tamanho, tamanho + 1, 2 * tamanho - 1, 2 * tamanho + 3]:
+            dados = bits_aleatorios(comprimento)
+            quadros = enlace.dividir_em_quadros(dados, tamanho)
+            codificados = [enlace.adicionar_controle_erro(quadro, "hamming") for quadro in quadros]
+            for enquadramento in ENQUADRAMENTOS:
+                fluxo = enlace.enquadrar(codificados, enquadramento)
+                recebidos = enlace.desenquadrar(fluxo, enquadramento)
+                assert recebidos == codificados, (tamanho, comprimento, enquadramento)
+                recuperado = []
+                for quadro in recebidos:
+                    bloco, situacao = enlace.verificar_controle_erro(quadro, "hamming", tamanho)
+                    assert situacao == "ok", (tamanho, comprimento, enquadramento)
+                    recuperado += bloco
+                assert recuperado == dados, (tamanho, comprimento, enquadramento)
+
+
+def teste_hamming_mensagens_simulador():
+    for enquadramento in ENQUADRAMENTOS:
+        for tamanho in [1, 2, 4, 8, 16, 32]:
+            for texto in ["A", "Olá!", "TR1: " + "x" * (tamanho + 1)]:
+                config = dict(Simulador.CONFIG_PADRAO)
+                config.update({"tamanho_quadro": tamanho, "enquadramento": enquadramento,
+                               "controle_erro": "hamming"})
+                resultado = Simulador.simular(texto, config)
+                assert "erro" not in resultado, (enquadramento, tamanho, texto, resultado.get("erro"))
+                assert resultado["rx_texto"] == texto, (enquadramento, tamanho, texto)
+                assert all(situacao == "ok" for situacao in resultado["rx_situacao_quadros"])
+
+
+def teste_hamming_todos_os_tamanhos():
+    """Confere ida e volta também nos tamanhos intermediários, de 1 a 64 bytes."""
+    for tamanho in range(1, 65):
+        dados = bits_aleatorios(tamanho)
+        r = enlace.quantidade_paridades_hamming(len(dados))
+        assert (1 << r) >= len(dados) + r + 1
+        assert r == 0 or (1 << (r - 1)) < len(dados) + r
+        codificado = enlace.adicionar_hamming(dados)
+        assert enlace.verificar_hamming(codificado, tamanho) == (dados, "ok")
+
+
+def teste_hamming_limite_erros_multiplos():
+    """Dois erros podem parecer um terceiro erro: não há garantia de correção."""
+    dados = [0] * 8
+    recebido = enlace.adicionar_hamming(dados)
+    recebido[1] ^= 1  # posição 2
+    recebido[2] ^= 1  # posição 3; síndrome 2 XOR 3 = 1
+    recuperado, situacao = enlace.verificar_hamming(recebido, 1)
+    assert situacao == "corrigido" and recuperado != dados
+
+    recebido = enlace.adicionar_hamming(dados)
+    recebido[3] ^= 1  # posição 4
+    recebido[8] ^= 1  # posição 9; síndrome 4 XOR 9 = 13, fora do bloco
+    assert enlace.verificar_hamming(recebido, 1) == (None, "erro_detectado")
 
 
 # ---------------------------------------------------------------------
@@ -318,6 +407,104 @@ def teste_integracao_com_ruido_forte():
                 if "NotImplementedError" in resultado["erro"]:
                     raise NotImplementedError
                 raise AssertionError(resultado["erro"])
+
+
+def teste_integracao_cenarios_apresentacao():
+    """Confere mensagens UTF-8, tamanhos, EDC, sinais e todos os protocolos."""
+    tamanhos = [1, 2, 4, 8, 16, 32, 64]
+    portadoras = ["nenhuma"] + PORTADORAS
+    for tamanho in tamanhos:
+        texto = "Olá, ação! ~} 🚀 " + "TR1-" * (tamanho // 4 + 3)
+        dados = aplicacao.texto_para_bits(texto)
+        for indice_enq, enquadramento in enumerate(ENQUADRAMENTOS):
+            for indice_erro, controle in enumerate(CONTROLES_ERRO):
+                config = dict(Simulador.CONFIG_PADRAO)
+                config.update({"tamanho_quadro": tamanho, "enquadramento": enquadramento,
+                               "controle_erro": controle,
+                               "banda_base": BANDAS_BASE[(indice_enq + indice_erro) % 3],
+                               "portadora": portadoras[(tamanho + indice_enq + indice_erro) % 5]})
+                resultado = Simulador.simular(texto, config)
+                caso = (tamanho, enquadramento, controle, config["portadora"])
+                assert "erro" not in resultado, (caso, resultado.get("erro"))
+                assert resultado["tx_bits_aplicacao"] == dados, caso
+                assert resultado["rx_bits_aplicacao"] == dados, caso
+                assert resultado["rx_texto"] == texto, caso
+                quadros = enlace.dividir_em_quadros(dados, tamanho)
+                codificados = resultado["tx_quadros_com_edc"]
+                assert len(codificados) == len(quadros) == len(resultado["rx_situacao_quadros"]), caso
+                assert all(s == "ok" for s in resultado["rx_situacao_quadros"]), caso
+                for quadro, codificado in zip(quadros, codificados):
+                    assert len(quadro) <= tamanho * 8 and len(quadro) % 8 == 0, caso
+                    assert codificado == enlace.adicionar_controle_erro(quadro, controle), caso
+                    if controle == "hamming":
+                        r = enlace.quantidade_paridades_hamming(len(quadro))
+                        assert len(codificado) == ((len(quadro) + r + 7) // 8) * 8, caso
+                        assert r <= enlace.tamanho_edc("hamming", tamanho), caso
+                fluxo = resultado["tx_bits_enquadrados"]
+                assert resultado["tx_sinal_banda_base"] == fisica.codificar_banda_base(fluxo, config["banda_base"]), caso
+                if config["portadora"] == "nenhuma":
+                    assert resultado["tx_sinal_portadora"] is None, caso
+                    assert resultado["rx_sinal_recebido"] == resultado["tx_sinal_banda_base"], caso
+                else:
+                    assert resultado["rx_sinal_recebido"] == resultado["tx_sinal_portadora"], caso
+                confere_bits(resultado["rx_bits_fisica"], fluxo)
+
+
+def teste_integracao_niveis_ruido():
+    """Sem ruído há recuperação exata; com ruído, o simulador deve concluir."""
+    estado = random.getstate()
+    random.seed(2626)
+    try:
+        for enquadramento in ENQUADRAMENTOS:
+            for desvio in [0.0, 0.2, 0.8, 2.0]:
+                config = dict(Simulador.CONFIG_PADRAO)
+                config.update({"enquadramento": enquadramento, "controle_erro": "hamming",
+                               "portadora": "8psk", "ruido_desvio": desvio})
+                resultado = Simulador.simular("Olá, mundo! ~}", config)
+                assert "erro" not in resultado, (enquadramento, desvio, resultado.get("erro"))
+                assert isinstance(resultado["rx_situacao_quadros"], list)
+                assert isinstance(resultado["rx_texto"], str)
+                if desvio == 0:
+                    assert resultado["rx_texto"] == "Olá, mundo! ~}"
+    finally:
+        random.setstate(estado)
+
+
+def teste_threads_e_fila():
+    """Executa TX e RX em threads e confirma uma entrega pela fila."""
+    import queue
+    import threading
+
+    class FilaContada(queue.Queue):
+        def __init__(self):
+            super().__init__()
+            self.entregas = 0
+            self.retiradas = 0
+
+        def put(self, item, *args, **kwargs):
+            self.entregas += 1
+            return super().put(item, *args, **kwargs)
+
+        def get(self, *args, **kwargs):
+            item = super().get(*args, **kwargs)
+            self.retiradas += 1
+            return item
+
+    config = dict(Simulador.CONFIG_PADRAO)
+    config.update({"controle_erro": "hamming", "portadora": "32qam"})
+    meio = FilaContada()
+    resultado = {"tx_texto": "Fila: ação!"}
+    rx = threading.Thread(target=Simulador.receptor, args=(config, meio, resultado), daemon=True)
+    tx = threading.Thread(target=Simulador.transmissor,
+                          args=("Fila: ação!", config, meio, resultado), daemon=True)
+    rx.start()
+    tx.start()
+    tx.join(timeout=10)
+    rx.join(timeout=10)
+    assert not tx.is_alive() and not rx.is_alive()
+    assert meio.entregas == meio.retiradas == 1 and meio.empty()
+    assert "erro" not in resultado, resultado.get("erro")
+    assert resultado["rx_texto"] == "Fila: ação!"
 
 
 # ---------------------------------------------------------------------
@@ -477,6 +664,73 @@ def teste_gui_titulo_grafico_rx():
     assert titulos[-1] == "RX — Sinal recebido (com ruído)"
 
 
+def teste_gui_edc_e_campos_hamming():
+    """Confere o rótulo variável e os dados entregues aos painéis e gráficos."""
+    gui = carregar_gui_para_teste()
+    config = dict(Simulador.CONFIG_PADRAO)
+    config.update({"tamanho_quadro": 2, "controle_erro": "hamming", "portadora": "8psk"})
+    janela, _ = preparar_janela_teste(Simulador.simular, config)
+    janela.combos["portadora"] = types_simples_combo("8PSK")
+    janela.combos["controle_erro"] = type("ComboId", (), {"get_active_id": lambda self: config["controle_erro"]})()
+    janela.spin_tamanho_quadro = type("Tamanho", (), {"get_value_as_int": lambda self: config["tamanho_quadro"]})()
+    janela.rotulo_edc = CampoTeste()
+    janela.tamanho_edc = enlace.tamanho_edc
+    janela.atualizar_rotulo_edc()
+    assert janela.rotulo_edc.texto == "Tamanho do EDC: até 5 bits"
+
+    graficos = []
+    janela.desenhar_grafico = lambda _e, _c, amostras, titulo, texto_vazio=None: graficos.append((amostras, titulo))
+    janela.campo_mensagem.texto = "Olá ~}"
+    janela.ao_clicar_enviar(None)
+    resultado = Simulador.simular("Olá ~}", config)
+    assert janela.buf_tx_quadros_edc.texto == gui.formatar_quadros(resultado["tx_quadros_com_edc"])
+    assert janela.buf_tx_enquadrados.texto == gui.formatar_bits(resultado["tx_bits_enquadrados"])
+    assert janela.buf_rx_bits_ap.texto == gui.formatar_bits(resultado["rx_bits_aplicacao"])
+    assert janela.buf_rx_historico.texto == "RX: Olá ~}"
+    assert janela.rotulo_contagem_quadros.texto == "Enlace — Quadros enviados: 4 | recebidos: 4"
+    assert janela.buf_rx_situacao.texto == "\n".join(f"Quadro {i}: ok" for i in range(1, 5))
+    assert graficos[0][0] == resultado["tx_sinal_banda_base"]
+    assert graficos[1][0] == resultado["tx_sinal_portadora"]
+    assert graficos[2][0] == resultado["rx_sinal_recebido"]
+    assert graficos[1][1] == "TX — Portadora (8PSK)"
+
+    config["controle_erro"] = "crc"
+    janela.atualizar_rotulo_edc()
+    assert janela.rotulo_edc.texto == "Tamanho do EDC: 32 bits"
+
+
+def teste_gui_recorte_grafico():
+    """Confere título, tensão e recorte de 800 amostras sem abrir GTK."""
+    gui = carregar_gui_para_teste()
+    janela = gui.JanelaSimulador.__new__(gui.JanelaSimulador)
+
+    class Eixo:
+        def __init__(self):
+            self.chamadas = []
+            self.transAxes = object()
+
+        def __getattr__(self, nome):
+            return lambda *args, **kwargs: self.chamadas.append((nome, args, kwargs))
+
+    class Canvas:
+        def __init__(self):
+            self.desenhos = 0
+
+        def draw(self):
+            self.desenhos += 1
+
+    eixo = Eixo()
+    canvas = Canvas()
+    amostras = list(range(1000))
+    janela.desenhar_grafico(eixo, canvas, amostras, "Sinal RX")
+    assert ("plot", (amostras[:800],), {"linewidth": 1.0}) in eixo.chamadas
+    assert ("set_ylabel", ("Tensão (V)",), {"fontsize": 8}) in eixo.chamadas
+    assert canvas.desenhos == 1
+    janela.desenhar_grafico(eixo, canvas, None, "Sem portadora", "Sem portadora")
+    assert any(nome == "text" and args[2] == "Sem portadora" for nome, args, _ in eixo.chamadas)
+    assert canvas.desenhos == 2
+
+
 def main():
     random.seed(2026)
     print("== Camada de aplicação ==")
@@ -501,6 +755,11 @@ def main():
     rodar("exemplo CRC-32", teste_crc_exemplo)
     rodar("CRC-32 sem dados", teste_crc_sem_dados)
     rodar("exemplo Hamming", teste_hamming_exemplo)
+    rodar("Hamming variável: tamanhos e posições", teste_hamming_tamanhos_e_posicoes)
+    rodar("Hamming variável: enquadramentos e último quadro", teste_hamming_enquadramentos_e_ultimo_quadro)
+    rodar("Hamming variável: mensagens no simulador", teste_hamming_mensagens_simulador)
+    rodar("Hamming variável: todos os tamanhos", teste_hamming_todos_os_tamanhos)
+    rodar("Hamming: limite com erros múltiplos", teste_hamming_limite_erros_multiplos)
     for tipo in CONTROLES_ERRO:
         rodar("ida e volta " + tipo, teste_controle_ida_e_volta(tipo))
         rodar("erro de 1 bit " + tipo, teste_controle_detecta_1_bit(tipo))
@@ -518,14 +777,21 @@ def main():
     print("\n== Integração ==")
     rodar("todas as combinações sem ruído", teste_integracao_completa)
     rodar("ruído forte não trava", teste_integracao_com_ruido_forte)
+    rodar("cenários de apresentação", teste_integracao_cenarios_apresentacao)
+    rodar("níveis de ruído", teste_integracao_niveis_ruido)
+    rodar("threads e fila", teste_threads_e_fila)
 
     print("\n== Interface (callbacks sem GTK) ==")
     rodar("mensagem vazia", teste_gui_mensagem_vazia)
     rodar("nenhum quadro aceito", teste_gui_nenhum_quadro_aceito)
     rodar("erro e nova transmissão", teste_gui_erro_e_nova_transmissao)
     rodar("título do gráfico RX", teste_gui_titulo_grafico_rx)
+    rodar("EDC e campos do Hamming na interface", teste_gui_edc_e_campos_hamming)
+    rodar("recorte do gráfico", teste_gui_recorte_grafico)
 
     print("\nResumo: {OK} ok, {FALHOU} falharam, {PENDENTE} pendentes".format(**resumo))
+    if resumo["FALHOU"] or resumo["PENDENTE"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
